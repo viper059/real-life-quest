@@ -112,7 +112,7 @@
           <span class="small muted">ผู้ปกครองมอบเควสต์ให้ลูกโดยใช้ Gold ของตัวเอง ส่ง Crystal ให้ลูกได้ และรับรองเป้าหมายส่วนตัวของลูก (ได้ EXP 2 เท่า)</span></form>
         <form id="famJoin" class="card stack"><h3 style="font-size:15px">เข้าบ้านด้วยรหัส</h3>
           <label class="f">รหัสบ้าน<input name="c" required maxlength="12" style="text-transform:uppercase"></label>
-          <label class="f">ฉันเป็น<select name="r"><option value="child">ลูก</option><option value="parent">ผู้ปกครอง</option></select></label>
+          <span class="small muted">เข้าบ้านในฐานะลูกก่อน — ถ้าคุณเป็นผู้ปกครองอีกคน ให้ผู้ปกครองในบ้านกด “ตั้งเป็นผู้ปกครอง” ให้</span>
           <button class="btn action" type="submit">เข้าบ้าน</button></form></div>`;
       return;
     }
@@ -121,7 +121,7 @@
       <div class="card stack" style="gap:6px"><h3 style="font-size:17px">${esc(S.family.name)}</h3>
         ${parent ? `<span class="small">รหัสเชิญ <b style="font-family:var(--font-rpg);letter-spacing:.08em">${esc(S.family.join_code)}</b> — ให้ลูกกรอกในแอปของเขา</span>` : ''}
         ${S.famMembers.map((m) => `<div class="tx"><span style="flex:1">${esc(m.p ? (m.p.display_name || m.p.username) : '')} <span class="small muted">Lv.${m.p ? m.p.base_level : 1}</span></span><span class="small muted">${m.role === 'parent' ? 'ผู้ปกครอง' : 'ลูก'}</span>
-          ${parent && m.role === 'child' && m.p ? `<button class="btn sec sm" data-gift="${esc(m.p.username)}">ส่ง Crystal</button>` : ''}</div>`).join('')}
+          ${parent && m.role === 'child' && m.p ? `<button class="btn sec sm" data-gift="${esc(m.p.username)}">ส่ง Crystal</button><button class="btn sec sm" data-famrole="${esc(m.user_id)}" data-to="parent">ตั้งเป็นผู้ปกครอง</button>` : ''}</div>`).join('')}
         <button class="btn sec" id="famLeave" type="button">ออกจากบ้าน</button></div>
       ${parent ? `<form id="famPost" class="card stack"><h3 style="font-size:15px">มอบเควสต์ให้ลูก</h3>
         <label class="f">งาน<input name="t" required minlength="4" maxlength="120" placeholder="เช่น จัดโต๊ะหนังสือให้เรียบร้อย"></label>
@@ -172,7 +172,7 @@
   $('familyPanel').addEventListener('submit', async (ev) => {
     ev.preventDefault(); const f = ev.target;
     if (f.id === 'famCreate') await rpc('create_family', { p_name: f.elements.n.value.trim() }, 'สร้างบ้านแล้ว — ส่งรหัสเชิญให้ลูกได้เลย');
-    if (f.id === 'famJoin') await rpc('join_family', { p_code: f.elements.c.value.trim(), p_role: f.elements.r.value }, 'เข้าบ้านแล้ว');
+    if (f.id === 'famJoin') await rpc('join_family', { p_code: f.elements.c.value.trim(), p_role: 'child' }, 'เข้าบ้านแล้ว');
     if (f.id === 'famPost') await rpc('post_family_quest', { p_title: f.elements.t.value.trim(), p_description: f.elements.d.value.trim() || null, p_reward_gold: Number(f.elements.g.value), p_urgent_minutes: null }, 'มอบเควสต์แล้ว');
   });
   $('familyPanel').addEventListener('click', async (ev) => {
@@ -180,6 +180,7 @@
     if (b.id === 'famLeave' && confirm('ออกจากบ้านนี้?')) await rpc('leave_family', {}, 'ออกจากบ้านแล้ว');
     if (b.dataset.verify) { b.disabled = true; await rpc('verify_personal', { p_pq: b.dataset.verify, p_period: b.dataset.period }, 'รับรองแล้ว ลูกได้ EXP 2 เท่า'); }
     if (b.dataset.gift) App.openSendCrystal(b.dataset.gift);
+    if (b.dataset.famrole && confirm('ให้สมาชิกคนนี้เป็นผู้ปกครอง? ผู้ปกครองมอบเควสต์และรับรองงานของลูกได้')) await rpc('set_family_role', { p_user: b.dataset.famrole, p_role: b.dataset.to }, 'ตั้งเป็นผู้ปกครองแล้ว');
     if (b.dataset.hverify) { b.disabled = true; await rpc('verify_habit', { p_log: Number(b.dataset.hverify), p_approve: b.dataset.ok === '1' }, b.dataset.ok === '1' ? 'รับรองแล้ว' : 'แจ้งลูกแล้ว'); }
   });
 })();

@@ -32,7 +32,8 @@ Deno.serve(async (req) => {
   const secret = Deno.env.get("EXCHANGE_SECRET_" + partner.toUpperCase());
   if (!secret) return json(403, { error: "unknown partner" });
   if (!same(await hmacHex(secret, raw), (req.headers.get("x-signature") ?? "").toLowerCase())) return json(403, { error: "bad signature" });
-  if (Math.abs(Date.now() / 1000 - Number(b.ts)) > 300) return json(403, { error: "stale request" });
+  const ts = Number(b.ts);  // a missing/garbage ts used to skip this check (NaN comparisons are false)
+  if (!Number.isFinite(ts) || Math.abs(Date.now() / 1000 - ts) > 300) return json(403, { error: "stale request" });
 
   if (b.action === "link") {
     const { data, error } = await db.rpc("svc_link_account", { p_partner: partner, p_code: String(b.code ?? ""), p_partner_user: String(b.partner_user ?? "") });

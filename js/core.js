@@ -38,7 +38,7 @@
     ['guild is full', 'กิลด์เต็มแล้ว'], ['transfer leadership first', 'ต้องโอนตำแหน่งหัวกิลด์ก่อน'], ['claim exceeds fund', 'ยอดเคลมเกินเงินในกองทุน'],
     ['you already have an open claim', 'คุณมีเคลมค้างอยู่'], ['voting closed', 'ปิดโหวตแล้ว'], ['cannot vote on your own claim', 'โหวตเคลมของตัวเองไม่ได้'],
     ['guilds_name_key', 'ชื่อกิลด์นี้มีคนใช้แล้ว'], ['already in a family', 'คุณอยู่ในครอบครัวอื่นแล้ว'], ['family code not found', 'ไม่พบรหัสบ้านนี้'],
-    ['parents only', 'เฉพาะผู้ปกครอง'], ['not enough stat points', 'แต้มไม่พอ'], ['card not owned', 'ยังไม่มีการ์ดใบนี้'], ['duplicate card', 'ใส่การ์ดซ้ำไม่ได้'],
+    ['parents only', 'เฉพาะผู้ปกครอง'], ['cannot change your own role', 'เปลี่ยนบทบาทของตัวเองไม่ได้'], ['cannot review your own request', 'ตรวจคำขอของตัวเองไม่ได้'], ['not a member', 'คนนี้ไม่ได้อยู่ในบ้านนี้'], ['not enough stat points', 'แต้มไม่พอ'], ['card not owned', 'ยังไม่มีการ์ดใบนี้'], ['duplicate card', 'ใส่การ์ดซ้ำไม่ได้'],
     ['birthdate must be in the past', 'วันเกิดต้องเป็นวันที่ผ่านมาแล้ว'], ['invalid birthdate', 'วันเกิดไม่ถูกต้อง'],
     ['not far enough yet', 'ยังเดินไม่ครบระยะ'], ['too fast to be walking', 'เร็วเกินไปสำหรับการเดิน — ต้องเดินจริงเท่านั้น'], ['invalid walk data', 'ข้อมูลการเดินไม่ถูกต้อง ลองใหม่'],
     ['Invalid login credentials', 'อีเมลหรือรหัสผ่านไม่ถูกต้อง'], ['Email not confirmed', 'ยังไม่ได้ยืนยันอีเมล — เช็กกล่องจดหมาย'],
