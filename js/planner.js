@@ -61,7 +61,29 @@
           <span class="small" style="color:var(--on-wood-muted)">ทำกิจวัตรได้ EXP และ Gold — เอา Gold ไปซื้อของกินที่แท็บ “🍜 ร้านอาหาร” · แต่ละกิจวัตรมีจำนวนครั้งต่อวัน ระยะห่าง และช่วงเวลา กันกดรัว</span></div></details>
       </div>`;
     const habits = H ? habitsView(H, true) : '<div class="stack" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>';
-    return full.slice(0, i) + '<div class="stack">' + head + habits + '</div><div style="height:12px"></div>' + G + rest.slice(j);
+    return quickTiles(H) + '<div class="stack">' + head + habits + '</div><div style="height:12px"></div>' + G + rest.slice(j);
+  }
+
+  // First thing on screen: big one-tap habit tiles (no photo / GPS / check-in needed) so a new player gets a reward on tap one.
+  function quickTiles(H) {
+    const name = (S.profile && (S.profile.display_name || S.profile.username)) || 'นักผจญภัย';
+    const hr = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Bangkok' }));
+    const part = hr < 11 ? 'เช้านี้' : hr < 16 ? 'บ่ายนี้' : hr < 19 ? 'เย็นนี้' : 'คืนนี้';
+    const greet = `<div class="greet" style="margin:2px 0 12px"><b>${part}ทำอะไรดี ${esc(name)}?</b><p class="small">แตะ 1 ครั้ง = ได้ EXP (แต้มเลเวล) และ Gold ทันที</p></div>`;
+    if (!H) return greet + '<div class="tiles" aria-busy="true">' + '<div class="skeleton" style="height:116px"></div>'.repeat(3) + '</div><div style="height:16px"></div>';
+    const easy = H.habits.filter((h) => (!h.verify || h.verify === 'none') && h.grp !== 'student' && h.grp !== 'worker');
+    const rank = (h) => (!h.block ? 0 : h.count < h.max ? 1 : 2);
+    const list = easy.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 6);
+    if (!list.length) return greet;
+    const doneN = easy.filter((h) => h.count >= h.max).length;
+    return greet + `<div class="sec-h"><h2>ภารกิจวันนี้</h2><span class="small muted">ครบแล้ว ${doneN}/${easy.length}</span></div>
+      <div class="tiles">${list.map((h) => {
+        const can = !h.block, done = h.count >= h.max;
+        const label = `${h.title} ${can ? 'ได้ ' + h.exp + ' EXP' : blockText(h)}`;
+        return `<button class="tile${done ? ' done' : can ? '' : ' wait'}" type="button" data-p="habit" data-id="${esc(h.id)}" data-loc="0" ${can ? '' : 'disabled'} aria-label="${esc(label)}">
+          <span class="em" aria-hidden="true">${esc(h.icon || '⭐')}</span><span class="nm">${esc(h.title)}</span>
+          ${can || done ? `<span class="rw">${done ? 'ครบแล้ว' : '+' + h.exp + ' EXP'}</span>` : `<span class="why">${esc(blockText(h))}</span>`}</button>`;
+      }).join('')}</div><div style="height:16px"></div>`;
   }
 
   function monthView(M) {
@@ -137,9 +159,6 @@
           <div class="stack" style="gap:4px"><span class="small" style="color:var(--on-wood-muted)">ทำกิจวัตรได้ Gold ด้วย — เอาไปซื้อของกินที่แท็บ “🍜 ร้านอาหาร” เพื่อเพิ่มพลัง</span>
           <span class="small" style="color:var(--on-wood-muted)">แต่ละอย่างได้ EXP ไม่เท่ากัน มีจำนวนครั้งต่อวัน ระยะห่าง และช่วงเวลา กันกดรัว · “เพดาน” คือ EXP สูงสุดที่รับจากกิจวัตรได้ในหนึ่งวัน</span></div></details>
       </div>`}
-      ${!role ? `      <div class="card stack"><b>ฉันเป็น</b>
-        <div class="row">${[['student', '🎒 นักเรียน'], ['worker', '💼 คนทำงาน']].map(([k, v]) => `<button class="btn ${role === k ? 'primary' : 'sec'}" style="flex:1" data-hrole="${k}" ${role === k || (roleLocked && role) ? 'disabled' : ''} aria-pressed="${role === k}">${v}</button>`).join('')}</div>
-        <span class="small muted">${role ? (roleLocked ? 'เปลี่ยนได้อีกครั้ง ' + new Date(H.role_locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : 'เปลี่ยนได้ เปลี่ยนแล้วล็อก 30 วัน') : 'เลือกเพื่อเปิดกิจวัตรของนักเรียนหรือคนทำงาน · เปลี่ยนแล้วล็อก 30 วัน'}</span></div>` : ''}
       <div class="row scroll-x">${[['all', 'ทั้งหมด'], ...visible].map(([k, v]) => `<button class="pill" data-hgrp="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}</div>
       ${groups.map(([g, label]) => { const list = H.habits.filter((h) => h.grp === g); if (!list.length) return '';
         return `<div class="card stack" style="gap:2px"><h2 style="font-size:16px">${label}</h2>${list.map((h) => {
@@ -157,7 +176,7 @@
         <span class="small muted">ตั้งตอนอยู่ที่นั่นจริง · ตั้งแล้วเปลี่ยนได้อีกครั้งหลัง 30 วัน · เห็นเฉพาะคุณ</span>
         <div class="row">${needPlace.map((k) => { const p = H.places[k]; const locked = p && new Date(p.locked_until) > Date.now();
           return `<button class="btn ${p ? 'sec' : 'action'} sm" data-hplace="${k}" ${locked ? 'disabled' : ''}>${p ? '✓ ' : ''}${PLACE[k]}${locked ? ' · ล็อกถึง ' + new Date(p.locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : p ? ' · ตั้งใหม่' : ' · ตั้งที่นี่'}</button>`; }).join('')}</div></div>` : ''}
-      ${role ? `<div class="card stack"><b>ฉันเป็น</b>
+      ${true ? `<div class="card stack"><b>${role ? 'ฉันเป็น' : 'เปิดกิจวัตรเพิ่ม: ฉันเป็น…'}</b>
         <div class="row">${[['student', '🎒 นักเรียน'], ['worker', '💼 คนทำงาน']].map(([k, v]) => `<button class="btn ${role === k ? 'primary' : 'sec'}" style="flex:1" data-hrole="${k}" ${role === k || (roleLocked && role) ? 'disabled' : ''} aria-pressed="${role === k}">${v}</button>`).join('')}</div>
         <span class="small muted">${role ? (roleLocked ? 'เปลี่ยนได้อีกครั้ง ' + new Date(H.role_locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : 'เปลี่ยนได้ เปลี่ยนแล้วล็อก 30 วัน') : 'เลือกเพื่อเปิดกิจวัตรของนักเรียนหรือคนทำงาน · เปลี่ยนแล้วล็อก 30 วัน'}</span></div>` : ''}
     </div>`;

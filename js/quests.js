@@ -200,9 +200,9 @@
         p_urgent_minutes: f.elements.urgent.value ? Number(f.elements.urgent.value) : null, p_instant: f.elements.instant.checked, p_remote: remote,
         p_lat: remote ? null : pos.lat, p_lng: remote ? null : pos.lng, p_address: remote ? null : f.elements.addr.value.trim() || null
       }, 'โพสต์เควสต์แล้ว');
-      $('postSubmit') && ($('postSubmit').disabled = false);
       if (id && f.elements.rcard && f.elements.rcard.value) await rpc('attach_quest_card', { p_quest: id, p_card: f.elements.rcard.value }, 'ตั้งการ์ดรางวัลแล้ว');
-      if (id) { closeSheet(); App.setQsub('mine'); }
+      // re-open the button only if posting failed; on success the sheet closes (a second tap used to post twice)
+      if (id) { closeSheet(); App.setQsub('mine'); } else if ($('postSubmit')) $('postSubmit').disabled = false;
     };
   }
   $('openPost').onclick = openPost;
@@ -365,8 +365,10 @@
   let current = null;
   async function openQuestSheet(id) {
     S.openQuest = id;
-    if (location.hash !== '#quest-' + id) history.replaceState(null, '', '#quest-' + id);
+    // open first so the sheet gets its own history entry, then tag THAT entry with the quest link
+    // (tagging the page entry made Back land on #quest-… and re-open the sheet forever)
     openSheet('กำลังโหลด…', '<div class="empty">กำลังโหลด…</div>');
+    if (location.hash !== '#quest-' + id) history.replaceState(history.state, '', '#quest-' + id);
     await refreshQuestSheet();
   }
   async function refreshQuestSheet() {

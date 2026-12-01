@@ -58,9 +58,23 @@
   const rating = (sum, count) => count ? (sum / count).toFixed(1) + ' ★ (' + count + ')' : 'ยังไม่มีรีวิว';
 
   // floating reward text (+EXP / +Gold) so a finished habit feels good
+  // it rises from where the player tapped, with a few gold sparks (falls back to screen centre)
+  let tapAt = null;
+  document.addEventListener('pointerdown', (e) => { tapAt = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { passive: true, capture: true });
   function pop(text) {
     const e = document.createElement('div'); e.className = 'pop'; e.textContent = text; e.setAttribute('aria-hidden', 'true');
+    const at = tapAt && Date.now() - tapAt.t < 8000 ? tapAt : null;
+    if (at) { e.classList.add('at'); e.style.left = Math.min(Math.max(at.x, 80), innerWidth - 80) + 'px'; e.style.top = Math.max(at.y - 20, 70) + 'px'; }
     document.body.appendChild(e); setTimeout(() => e.remove(), 1200);
+    if (at && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      for (let i = 0; i < 8; i++) {
+        const k = document.createElement('i'); k.className = 'spark'; k.setAttribute('aria-hidden', 'true');
+        const a = (Math.PI * 2 * i) / 8, r = 34 + Math.random() * 22;
+        k.style.left = at.x + 'px'; k.style.top = at.y + 'px';
+        k.style.setProperty('--dx', Math.cos(a) * r + 'px'); k.style.setProperty('--dy', Math.sin(a) * r + 'px');
+        document.body.appendChild(k); setTimeout(() => k.remove(), 750);
+      }
+    }
   }
   let toastTimer;
   function toast(msg, isErr) {
@@ -156,12 +170,34 @@
     tab: 'board', qsub: 'board', psub: 'day', cat: 'all', view: 'list', near: false, myPos: null, openQuest: null, channel: null
   };
 
+  // Remember which button the player just pressed (tap or form submit), so rpc() can lock it while the call runs.
+  let lastBtn = null, lastBtnAt = 0;
+  const markBtn = (b) => { if (b && b.tagName === 'BUTTON') { lastBtn = b; lastBtnAt = Date.now(); } };
+  document.addEventListener('click', (e) => markBtn(e.target.closest && e.target.closest('button')), true);
+  document.addEventListener('submit', (e) => markBtn(e.submitter || (e.target.querySelector && e.target.querySelector('button[type=submit],button:not([type])'))), true);
+  const inflight = new Set();
+
   async function rpc(fn, args, okMsg) {
-    const { data, error } = await sb.rpc(fn, args || {});
-    if (error) { toast(errText(error), true); return null; }
-    if (okMsg) toast(typeof okMsg === 'function' ? okMsg(data) : okMsg);
-    await refresh();
-    return data ?? true;
+    // the same action with the same data can't run twice at once (double taps used to post / pay twice)
+    const key = fn + ':' + JSON.stringify(args || {});
+    if (inflight.has(key)) return null;
+    inflight.add(key);
+    const btn = lastBtn && Date.now() - lastBtnAt < 20000 ? lastBtn : null; lastBtn = null;
+    if (btn) { btn.disabled = true; btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); }
+    try {
+      const { data, error } = await sb.rpc(fn, args || {});
+      if (error) { toast(errText(error), true); return null; }
+      if (okMsg) toast(typeof okMsg === 'function' ? okMsg(data) : okMsg);
+      await refresh();
+      return data ?? true;
+    } catch (e) {
+      toast(navigator.onLine === false ? 'ไม่มีอินเทอร์เน็ต — ต่อเน็ตแล้วลองใหม่' : errText(e), true);
+      return null;
+    } finally {
+      inflight.delete(key);
+      // always hand the button back (after an error the screen isn't redrawn, so it used to stay grey forever)
+      if (btn) { btn.disabled = false; btn.classList.remove('busy'); btn.removeAttribute('aria-busy'); }
+    }
   }
 
   /* ---------- loaders (feature files add more) ---------- */
@@ -204,6 +240,12 @@
   function render() {
     const p = S.profile, w = S.wallet; if (!p || !w) return;
     $('hLevel').textContent = p.base_level; $('hName').textContent = p.display_name || p.username;
+    // HUD: first letter as portrait + EXP progress to next level (curve: total EXP for level L = 550·(L-1)²)
+    $('hFace').textContent = ((p.display_name || p.username || '?').trim()[0] || '?').toUpperCase();
+    const L = p.base_level, lo = 550 * (L - 1) ** 2, hi = 550 * L ** 2;
+    const xp = Math.max(0, Math.min(100, Math.round(((p.base_exp || 0) - lo) / Math.max(1, hi - lo) * 100)));
+    $('hExp').style.width = xp + '%'; $('hExpBar').setAttribute('aria-valuenow', xp);
+    $('hExpBar').title = 'EXP ' + num(Math.max(0, (p.base_exp || 0) - lo)) + ' / ' + num(hi - lo) + ' สู่ Lv.' + (L + 1);
     $('hSub').textContent = 'Lv.' + p.base_level + ' · ' + (p.title || p.job_class || 'นักผจญภัย');
     $('hGold').textContent = num(w.gold); $('hCrystal').textContent = num(w.crystal);
     $('bellCount').textContent = S.unread > 9 ? '9+' : S.unread; $('bellCount').classList.toggle('hidden', !S.unread);
@@ -228,6 +270,7 @@
     S.tab = tab;
     document.querySelectorAll('nav.tabs button').forEach((x) => x.setAttribute('aria-current', x.dataset.tab === tab ? 'page' : 'false'));
     ['board', 'char', 'deck', 'guild', 'wallet'].forEach((t) => $('view-' + t).classList.toggle('hidden', t !== tab));
+    $('charFoot').classList.toggle('hidden', tab !== 'char');
     renderKycBanner();
     window.scrollTo({ top: 0 });
   }
@@ -252,7 +295,7 @@
     else if (h === 'career') { setTab('char'); setTimeout(() => { const el = $('careerSection'); if (el && el.scrollIntoView) el.scrollIntoView(); }, 100); }
     else if (['board', 'char', 'deck', 'guild', 'wallet'].includes(h)) setTab(h);
   }
-  window.addEventListener('hashchange', () => route());
+  window.addEventListener('hashchange', () => { if (!pendingBack) route(); });
   document.querySelector('nav.tabs').onclick = (ev) => { const b = ev.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); };
   document.querySelectorAll('[data-qsub]').forEach((b) => { b.onclick = () => setQsub(b.dataset.qsub); });
 
@@ -275,6 +318,8 @@
   window.addEventListener('popstate', () => {
     if (pendingBack > 0) { // our own history.back() finished; if a new sheet opened meanwhile, give it an entry now
       pendingBack--;
+      // landed back on a page entry that still carries a quest link (opened from a link): drop it so it can't re-open the sheet
+      if (location.hash.startsWith('#quest-')) history.replaceState(history.state, '', location.pathname + location.search);
       if (!pendingBack && !$('sheet').classList.contains('hidden') && !sheetPushed) { try { history.pushState({ rlqSheet: 1 }, '', location.href); sheetPushed = true; } catch (_) { /* ignore */ } }
       return;
     }
@@ -425,7 +470,8 @@
     finally { $('authSubmit').disabled = false; }
   };
   $('showPw').onchange = (e) => { $('authPassword').type = e.target.checked ? 'text' : 'password'; };
-  $('signOut').onclick = () => { if (confirm('ออกจากระบบใช่ไหม?')) sb.auth.signOut(); };
+  $('signOut').onclick = $('signOut2').onclick = () => { if (confirm('ออกจากระบบใช่ไหม?')) sb.auth.signOut(); };
+  $('hPortrait').onclick = () => setTab('char');
 
   $('forgotLink').onclick = async () => {
     const email = $('authEmail').value.trim();
