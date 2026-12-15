@@ -31,7 +31,7 @@
     const uid = S.user.id;
     const { data: me } = await sb.from('family_members').select('family_id, role').eq('user_id', uid).is('left_at', null).maybeSingle();
     S.family = null; S.famRole = null; S.famMembers = []; S.famQuests = []; S.famPending = [];
-    if (!me) return;
+    if (!me) { famLoaded = true; return; }
     const [f, mem, q, pend, ph] = await Promise.all([
       sb.from('families').select('*').eq('id', me.family_id).single(),
       sb.from('family_members').select('user_id, role, p:profiles!family_members_user_id_fkey(username,display_name,base_level)').eq('family_id', me.family_id).is('left_at', null),
@@ -40,6 +40,7 @@
       me.role === 'parent' ? sb.rpc('family_pending_habits') : Promise.resolve({ data: [] })
     ]);
     S.family = f.data; S.famRole = me.role; S.famMembers = mem.data || []; S.famQuests = q.data || []; S.famPending = Array.isArray(pend.data) ? pend.data : []; S.famHabits = Array.isArray(ph.data) ? ph.data : [];
+    famLoaded = true;
   };
 
   /* ---------- small shared helpers (Builder D) ---------- */
@@ -55,7 +56,9 @@
     });
     const a = document.activeElement;
     if (a && root.contains(a) && a.form && a.form.id && a.name) focus = [a.form.id, a.name, a.selectionStart, a.selectionEnd];
+    const open = [...root.querySelectorAll('details[data-keep]')].filter((d) => d.open).map((d) => d.dataset.keep);
     paint();
+    open.forEach((k) => { const d = root.querySelector(`details[data-keep="${k}"]`); if (d) d.open = true; });
     Object.entries(snap).forEach(([id, v]) => { const f = document.getElementById(id); if (f) Object.entries(v).forEach(([n, val]) => { if (f.elements[n]) f.elements[n].value = val; }); });
     if (focus) {
       const f = document.getElementById(focus[0]), e = f && f.elements[focus[1]];
@@ -68,6 +71,69 @@
   const FROLE = { parent: ['🏡', 'ผู้ปกครอง', 'lead'], child: ['🌱', 'ลูก', 'mem'] };
   const roleChip = (r, map) => { const x = map[r] || map.member || map.child; return `<span class="dg-role ${x[2]}"><span aria-hidden="true">${x[0]}</span>${x[1]}</span>`; };
   const gold = () => Number(S.wallet ? S.wallet.gold : 0);
+  const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // long lists: show the first few, fold the rest into a <details> that survives re-renders
+  const fold = (items, keep, n, label, ul) => {
+    if (items.length <= n + 1) return items.join('');
+    const more = `<details class="dg-fold" data-keep="${keep}"><summary>${label} (${items.length - n})</summary>${ul ? `<ul class="dg-list">${items.slice(n).join('')}</ul>` : items.slice(n).join('')}</details>`;
+    return items.slice(0, n).join('') + (ul ? `<li class="dg-fold-li">${more}</li>` : more);
+  };
+
+  /* ---------- one page, two panes: [กิลด์ | ครอบครัว] (P2 Builder G) ---------- */
+  const PANE_KEY = 'rlq.gfpane';
+  let pane = null, wantPending = false, famLoaded = false;
+  const famWaiting = () => (S.famRole === 'parent' ? (S.famPending || []).length + (S.famHabits || []).length : 0);
+  function currentPane() {
+    if (pane) return pane;
+    try { const v = sessionStorage.getItem(PANE_KEY); if (v === 'guild' || v === 'family') return v; } catch (_) { /* private mode */ }
+    return S.myGuild ? 'guild' : S.family ? 'family' : 'guild';
+  }
+  function setPane(p, remember) {
+    pane = p;
+    if (remember) { try { sessionStorage.setItem(PANE_KEY, p); } catch (_) { /* private mode */ } }
+    applyPane();
+  }
+  function mountPane() {
+    if ($('gfSeg')) return;
+    const view = $('view-guild'), h1 = view && view.querySelector('.page-title'); if (!h1) return;
+    h1.insertAdjacentHTML('afterend', `<div class="seg dg-seg" id="gfSeg" role="group" aria-label="เลือกดูกิลด์หรือครอบครัว">
+      <button type="button" data-gfseg="guild" aria-controls="guildPanel">🛡️ กิลด์</button>
+      <button type="button" data-gfseg="family" aria-controls="familyPanel">🏡 ครอบครัว<span class="nav-dot hidden" id="gfDot"></span></button></div>`);
+    const bd = $('guildBirthdays'); if (bd) $('guildPanel').after(bd); // birthdays sit under the guild, not above its banner
+    const famSec = $('familyPanel').closest('.section'); if (famSec) { famSec.classList.add('dg-pane-fam'); const t = famSec.querySelector('.sec-title'); if (t) t.classList.add('hidden'); }
+    $('gfSeg').addEventListener('click', (ev) => { const b = ev.target.closest('[data-gfseg]'); if (b) setPane(b.dataset.gfseg, true); });
+  }
+  function applyPane() {
+    mountPane();
+    const p = currentPane(), fam = p === 'family';
+    document.querySelectorAll('[data-gfseg]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.gfseg === p)));
+    $('view-guild').classList.toggle('gf-fam', fam);
+    const h1 = $('view-guild').querySelector('.page-title'); if (h1) h1.textContent = fam ? 'ครอบครัว' : 'กิลด์';
+    $('guildPanel').classList.toggle('hidden', fam);
+    const famSec = $('familyPanel').closest('.section'); if (famSec) famSec.classList.toggle('hidden', !fam);
+    const a = $('famAlert'); if (a) a.classList.toggle('hidden', fam);
+    const bd = $('guildBirthdays'); if (bd) bd.classList.toggle('hidden', fam || !S.myGuild || !(S.birthdays || []).length);
+  }
+  function goPending() {
+    setPane('family', false);
+    requestAnimationFrame(() => {
+      const t = $('famPendingCard') || $('familyPanel');
+      if (t && t.scrollIntoView) t.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+    });
+  }
+  // deep links: #family always opens the family pane; #guild (the parents' "waiting for you" notification) does too when something is waiting
+  function onHash() {
+    const h = (location.hash || '').replace(/^#/, '');
+    if (h !== 'family' && h !== 'guild') return;
+    if (!famLoaded || !S.profile) { wantPending = h; return; }
+    resolveHash(h);
+  }
+  function resolveHash(h) {
+    if (h === 'family' && S.tab !== 'guild' && App.setTab) App.setTab('guild');
+    if (h === 'family' || famWaiting()) goPending();
+  }
+  window.addEventListener('hashchange', () => setTimeout(onHash, 0));
+  setTimeout(onHash, 0);
 
   function health(g) {
     const n = S.memberCount[g.id] || 1, pct = Math.min(100, Math.round((Number(g.fund_gold) / (n * 500)) * 100));
@@ -82,16 +148,16 @@
       ${roleChip(m.role, roleMap)}${actions ? `<div class="dg-mem-act">${actions}</div>` : ''}</li>`;
   }
 
-  function renderGuild() { keepForms($('guildPanel'), paintGuild); }
+  function renderGuild() { keepForms($('guildPanel'), paintGuild); applyPane(); }
   function paintGuild() {
     const el = $('guildPanel');
     if (!S.myGuild) {
       el.innerHTML = `<div class="card hello stack" style="margin-bottom:12px"><b>🛡️ กิลด์คืออะไร?</b><span class="small">กลุ่มเพื่อนที่ช่วยกันสมทบกองทุนกลาง ถ้าสมาชิกคนไหนเจอเหตุจำเป็น กิลด์โหวตจ่ายช่วยได้ · เข้ากิลด์ที่เปิดรับก่อน หรือตั้งกิลด์ของตัวเอง</span></div>
       <div class="grid" style="align-items:start">
         <div class="card stack" style="gap:4px"><h2 class="dg-h">กิลด์ที่เปิดรับ</h2>
-          ${S.guilds.length ? `<ul class="dg-list">${S.guilds.map((g) => { const n = S.memberCount[g.id] || 0, h = health(g); return `<li class="dg-mem"><span class="dg-crest sm" aria-hidden="true"></span>
+          ${S.guilds.length ? `<ul class="dg-list">${fold(S.guilds.map((g) => { const n = S.memberCount[g.id] || 0, h = health(g); return `<li class="dg-mem"><span class="dg-crest sm" aria-hidden="true"></span>
             <div class="dg-mem-txt"><b>${esc(g.name)}</b><span class="small muted">👥 ${n}/${g.member_cap} คน · 💰 ${num(g.fund_gold)} G · <span style="color:${h.fg}">${h.label}</span></span></div>
-            ${n < g.member_cap ? `<button class="btn action" data-gjoin="${g.id}">เข้าร่วม</button>` : '<span class="dg-role mem">เต็มแล้ว</span>'}</li>`; }).join('')}</ul>` : '<div class="empty">ยังไม่มีกิลด์ — ตั้งกิลด์แรกเลย</div>'}
+            ${n < g.member_cap ? `<button class="btn action" data-gjoin="${g.id}">เข้าร่วม</button>` : '<span class="dg-role mem">เต็มแล้ว</span>'}</li>`; }), 'glist', 5, 'ดูกิลด์อื่น', true)}</ul>` : '<div class="empty">ยังไม่มีกิลด์ — ตั้งกิลด์แรกเลย</div>'}
         </div>
         <form id="guildCreate" class="card stack"><h2 class="dg-h">ตั้งกิลด์ใหม่</h2>
           <label class="f">ชื่อกิลด์<input name="n" required minlength="3" maxlength="40" placeholder="เช่น อัศวินริมน้ำ"></label>
@@ -125,18 +191,18 @@
           <div class="bar" role="progressbar" aria-label="สุขภาพกองทุน" aria-valuenow="${h.pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${h.pct}%;background:${h.color}"></div></div>
           <span class="small muted">เป้าหมาย 500 G ต่อสมาชิก (${num(n * 500)} G) · เสี่ยง &lt; 20% · ระวัง 20–50% · มั่นคง ≥ 50%</span></div>
         <div class="card stack" style="gap:4px"><h2 class="dg-h">เคลมของกิลด์${openClaims ? ` <span class="dg-role lead">รอคุณโหวต ${openClaims}</span>` : ''}</h2>
-          ${S.claims.length ? S.claims.map((c) => {
+          ${S.claims.length ? fold(S.claims.map((c) => {
             const mine = c.claimant_id === S.user.id, voted = c.id in S.myVotes, open = c.status === 'voting' && new Date(c.closes_at) > Date.now();
             return `<div class="tx" style="flex-wrap:wrap"><div style="flex:1 1 200px;min-width:0"><b>${num(c.amount)} G</b> · ${esc(c.claimant ? (c.claimant.display_name || c.claimant.username) : '')}
               <div class="small" style="color:var(--ink-soft)">${esc(c.reason)}</div>
               <div class="small muted">${CLAIM[c.status]}${c.status === 'voting' ? ` · เห็นด้วย ${c.yes_votes} / ไม่เห็นด้วย ${c.no_votes}${voted ? ' · คุณโหวต' + (S.myVotes[c.id] ? 'เห็นด้วย' : 'ไม่เห็นด้วย') : ''}` : ''}${mine && open ? ' · เคลมของคุณ โหวตเองไม่ได้' : ''}</div></div>
               ${open && !mine ? `<div class="row" style="width:100%"><button class="btn action" style="flex:1" data-vote="${c.id}" data-yes="1">👍 เห็นด้วย</button><button class="btn sec" style="flex:1" data-vote="${c.id}" data-yes="0">👎 ไม่เห็นด้วย</button></div>` : ''}</div>`;
-          }).join('') : '<div class="empty">ยังไม่มีเคลม · ถ้าเจอเหตุจำเป็นจากงาน กด “ขอเคลม” ด้านบน</div>'}</div>
+          }), 'gclaims', Math.max(3, openClaims), 'ดูเคลมก่อนหน้า') : '<div class="empty">ยังไม่มีเคลม · ถ้าเจอเหตุจำเป็นจากงาน กด “ขอเคลม” ด้านบน</div>'}</div>
         <div class="card stack" style="gap:4px"><h2 class="dg-h">สมาชิก (${n})</h2>
-          <ul class="dg-list">${S.gMembers.slice().sort((a, b) => (a.role === 'leader' ? -1 : b.role === 'leader' ? 1 : 0)).map((m) => memberRow(m, GROLE,
-            leader && m.user_id !== S.user.id ? `<button class="btn sec sm" data-glead="${m.user_id}">ให้เป็นหัวกิลด์</button>` : '')).join('')}</ul>
-          <button class="btn sec dg-leave" id="gLeave" type="button">${n === 1 ? 'ออกและปิดกิลด์ (คืนเงินกองทุนให้คุณ)' : leader ? 'ออกจากกิลด์ (โอนหัวกิลด์ก่อน)' : 'ออกจากกิลด์'}</button></div>
-      </div>`;
+          <ul class="dg-list">${fold(S.gMembers.slice().sort((a, b) => (a.role === 'leader' ? -1 : b.role === 'leader' ? 1 : a.user_id === S.user.id ? -1 : b.user_id === S.user.id ? 1 : 0)).map((m) => memberRow(m, GROLE,
+            leader && m.user_id !== S.user.id ? `<button class="btn sec sm" data-glead="${m.user_id}">ให้เป็นหัวกิลด์</button>` : '')), 'gmem', 5, 'ดูสมาชิกทั้งหมด', true)}</ul></div>
+      </div>
+      <div class="dg-leave-row"><button class="dg-leave-link" id="gLeave" type="button">${n === 1 ? 'ออกและปิดกิลด์ (คืนเงินกองทุนให้คุณ)' : leader ? 'ออกจากกิลด์ (โอนหัวกิลด์ก่อน)' : 'ออกจากกิลด์'}</button></div>`;
   }
 
   /* guild money: contribute (sheet with presets, balance after, confirm) and claim */
@@ -186,9 +252,14 @@
   function famBadge() {
     const n = S.famRole === 'parent' ? (S.famPending || []).length + (S.famHabits || []).length : 0;
     const b = $('guildBadge'); if (b) { b.textContent = n > 9 ? '9+' : n; b.classList.toggle('hidden', !n); b.setAttribute('aria-label', n + ' รายการรอรับรอง'); }
-    const a = $('famAlert'); if (a) a.innerHTML = n ? `<button type="button" class="card hello row between dg-alert" onclick="document.getElementById('familyPanel').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})"><span><b>มี ${n} รายการรอคุณรับรอง</b><br><span class="small">ลูกส่งกิจวัตร/เป้าหมายมา · แตะเพื่อดู</span></span><span aria-hidden="true">↓</span></button>` : '';
+    const a = $('famAlert'); if (a) a.innerHTML = n ? `<button type="button" class="card hello row between dg-alert" data-gfgo="pending"><span><b>มี ${n} รายการรอคุณรับรอง</b><br><span class="small">ลูกส่งกิจวัตร/เป้าหมายมา · แตะเพื่อเปิดหน้าครอบครัว</span></span><span aria-hidden="true">→</span></button>` : '';
+    mountPane();
+    const d = $('gfDot'); if (d) { d.classList.toggle('hidden', !n); d.setAttribute('aria-label', n ? n + ' รายการรอรับรอง' : ''); }
   }
-  function renderFamily() { famBadge(); keepForms($('familyPanel'), paintFamily); }
+  function renderFamily() {
+    famBadge(); keepForms($('familyPanel'), paintFamily); applyPane();
+    if (wantPending && famLoaded && S.profile) { const h = wantPending; wantPending = false; setTimeout(() => resolveHash(h), 0); }
+  }
   function paintFamily() {
     const el = $('familyPanel');
     if (!S.family) {
@@ -221,19 +292,22 @@
         <button class="btn sec" type="button" data-fact="gift" ${kids.length && Number(S.wallet.crystal) > 0 ? '' : 'disabled'}>🎁 ส่ง Crystal</button></div>
         ${!kids.length ? '<p class="dg-why">ยังไม่มีลูกในบ้าน — ส่งรหัสเชิญด้านบนให้ลูกกรอกในแอปของเขา</p>' : gold() > 0 && Number(S.wallet.crystal) > 0 ? '' : `<p class="dg-why">${gold() > 0 ? '' : 'มอบเควสต์ต้องมี Gold เป็นรางวัล · '}${Number(S.wallet.crystal) > 0 ? '' : 'ส่ง Crystal ได้เมื่อมี Crystal'}</p>`}` : ''}
       <div class="grid" style="align-items:start;margin-top:12px">
-      ${parent ? `<div class="card stack" style="gap:4px"><h3 class="dg-h">รอคุณรับรอง (${waiting})</h3>
+      ${parent && waiting ? `<div class="card stack dg-pending" id="famPendingCard" style="gap:4px"><h3 class="dg-h">รอคุณรับรอง (${waiting})</h3>
         ${(S.famHabits || []).map((v) => `<div class="tx" style="flex-wrap:wrap"><span aria-hidden="true" style="font-size:22px">${v.icon}</span><div style="flex:1 1 160px;min-width:0"><b style="font-weight:600">${esc(v.user)}</b> · ${esc(v.title)}<div class="small muted">${ago(v.logged_at)} · กิจวัตร +${v.exp} EXP</div></div>
           <div class="row"><button class="btn action sm" data-hverify="${v.id}" data-ok="1">✓ รับรอง</button><button class="btn sec sm" data-hverify="${v.id}" data-ok="0">ไม่ใช่</button></div></div>`).join('')}
         ${S.famPending.map((v) => `<div class="tx" style="flex-wrap:wrap"><div style="flex:1 1 160px;min-width:0"><b style="font-weight:600">${esc(v.user)}</b> · ${esc(v.title)}<div class="small muted">${ago(v.done_at)} · ได้ ${v.exp} EXP ถ้ารับรอง</div></div>
           <button class="btn action sm" data-verify="${v.pq_id}" data-period="${esc(v.period)}">✓ รับรอง</button></div>`).join('')}
-        ${waiting ? '' : '<span class="small muted">ยังไม่มีรายการที่รอรับรอง</span>'}</div>` : ''}
+        </div>` : ''}
       <div class="card stack" style="gap:4px"><h3 class="dg-h">สมาชิกในบ้าน</h3>
         <ul class="dg-list">${S.famMembers.slice().sort((a, b) => (a.role === b.role ? 0 : a.role === 'parent' ? -1 : 1)).map((m) => memberRow(m, FROLE,
-          parent && m.role === 'child' && m.p ? `<button class="btn sec sm" data-gift="${esc(m.p.username)}">🎁 ส่ง Crystal</button><button class="btn sec sm" data-famrole="${esc(m.user_id)}" data-to="parent" data-name="${esc(nameOf(m))}">ตั้งเป็นผู้ปกครอง</button>` : '')).join('')}</ul>
-        <button class="btn sec dg-leave" id="famLeave" type="button">ออกจากบ้าน</button></div>
+          parent && m.role === 'child' && m.p ? `<button class="btn sec sm" data-gift="${esc(m.p.username)}">🎁 ส่ง Crystal</button><button class="btn sec sm" data-famrole="${esc(m.user_id)}" data-to="parent" data-name="${esc(nameOf(m))}">ตั้งเป็นผู้ปกครอง</button>` : '')).join('')}</ul></div>
       </div>
-    <h3 class="dg-h" style="margin:14px 0 8px">📜 เควสต์ในบ้าน</h3>
-    <div class="grid">${S.famQuests.length ? S.famQuests.map((q) => App.questCard(q, 'family')).join('') : `<div class="empty">ยังไม่มีเควสต์ในบ้าน${parent ? ' · กด “มอบเควสต์ให้ลูก” ด้านบน' : ''}</div>`}</div>`;
+    <h3 class="dg-h" style="margin:14px 0 8px">📜 เควสต์ในบ้าน${S.famQuests.length ? ` (${S.famQuests.length})` : ''}</h3>
+    ${S.famQuests.length ? `<div class="grid">${S.famQuests.slice(0, 3).map((q) => App.questCard(q, 'family')).join('')}</div>
+      ${S.famQuests.length > 4 ? `<details class="dg-fold" data-keep="fquests"><summary>ดูเควสต์ในบ้านทั้งหมด (${S.famQuests.length - 3})</summary><div class="grid">${S.famQuests.slice(3).map((q) => App.questCard(q, 'family')).join('')}</div></details>`
+        : S.famQuests.length === 4 ? `<div class="grid" style="margin-top:12px">${App.questCard(S.famQuests[3], 'family')}</div>` : ''}`
+      : `<div class="empty">ยังไม่มีเควสต์ในบ้าน${parent ? ' · กด “มอบเควสต์ให้ลูก” ด้านบน' : ''}</div>`}
+    <div class="dg-leave-row"><button class="dg-leave-link" id="famLeave" type="button">ออกจากบ้าน</button></div>`;
   }
 
   /* family quest: reward Gold is locked from the parent's wallet */
@@ -282,10 +356,11 @@
     const side = $('birthdayList'); if (side) side.innerHTML = html;
     const sp = $('sidePanel'); if (sp) sp.classList.toggle('empty', !list.length);
     const inline = $('guildBirthdays');
-    if (inline) { inline.classList.toggle('hidden', !S.myGuild); if (S.myGuild) inline.innerHTML = `<h3 style="font-size:15px;margin:0">วันเกิดเพื่อนกิลด์</h3>${html}`; }
+    if (inline) { if (S.myGuild && list.length) inline.innerHTML = `<h3 style="font-size:15px;margin:0">วันเกิดเพื่อนกิลด์</h3>${html}`; applyPane(); }
   }
   renderers.push(renderGuild, renderFamily, renderBirthdays);
 
+  $('famAlert').addEventListener('click', (ev) => { if (ev.target.closest('[data-gfgo="pending"]')) goPending(); });
   $('guildPanel').addEventListener('submit', async (ev) => {
     ev.preventDefault(); const f = ev.target;
     if (f.id === 'guildCreate') { if (await busy(ev.submitter, () => rpc('create_guild', { p_name: f.elements.n.value.trim(), p_motto: f.elements.m.value.trim() || null }, 'ตั้งกิลด์แล้ว — คุณเป็นหัวกิลด์!')) && $('guildCreate')) $('guildCreate').reset(); }

@@ -29,70 +29,61 @@
       .concat(D.personal.filter((q) => q.repeat === 'daily').map((q) => ({ done: q.done })));
     return { done: items.filter((x) => x.done).length, total: items.length };
   }
-  function ring(done, total) {
-    const r = 26, c = 2 * Math.PI * r, p = total ? done / total : 0;
-    return `<div class="ring" role="img" aria-label="ทำแล้ว ${done} จาก ${total}">
-      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" class="ring-bg"/><circle cx="32" cy="32" r="${r}" class="ring-fg${p >= 1 ? ' full' : ''}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p)).toFixed(1)}"/></svg>
-      <span class="ring-n">${done}<small>/${total}</small></span></div>`;
-  }
+  // first-time player: nothing logged yet → the 3-step guide shows as one collapsed line
+  const isNewPlayer = (D, H) => !!H && D.level <= 1 && !(D.exp > 0) && !H.habits.some((h) => h.count > 0);
 
-  // Top of "วันนี้": greeting + progress ring + level bar + chest state
-  function hero(D) {
-    const g = todayGoals(D), lvPct = Math.round((D.exp - D.level_start_exp) / Math.max(1, D.next_level_exp - D.level_start_exp) * 100);
-    const left = g.total - g.done;
-    const chest = D.chest_claimed ? '🎁 เปิดหีบวันนี้แล้ว — เก่งมาก!' : D.chest_ready ? '🎁 หีบพร้อมเปิดแล้ว!'
-      : left > 0 ? `🎁 อีก ${left} อย่าง เปิดหีบ +${D.chest_exp} EXP`
-      : D.dailies.some((q) => !q.claimed) ? `🎁 กดรับรางวัลภารกิจก่อน แล้วเปิดหีบ +${D.chest_exp} EXP`
-      : `🎁 ทำภารกิจให้ครบ เปิดหีบ +${D.chest_exp} EXP`;
-    return `<div class="card wood hero">
-      ${ring(g.done, g.total)}
-      <div class="hero-txt"><b class="hero-hi">${partOfDay()} ${esc(playerName())}</b>
-        <span class="small">ทำแล้ว <b>${g.done}/${g.total}</b> · ต่อเนื่อง <b class="streak">${D.streak}</b> วัน 🔥</span>
-        <div class="row between small hero-lv"><span>Lv.${D.level} → ${D.level + 1}</span><span>${num(D.exp - D.level_start_exp)}/${num(D.next_level_exp - D.level_start_exp)} EXP</span></div>
-        <div class="bar dark" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lvPct}"><div style="width:${lvPct}%;background:var(--exp)"></div></div>
-        <span class="small hero-chest">${chest}</span></div>
-    </div>`;
-  }
-
-  // First-time players: friendly 3-step checklist with the first habit as the button
-  function firstSteps(D, H) {
-    if (!H || D.level > 1 || D.exp > 0 || H.habits.some((h) => h.count > 0)) return '';
-    const h = easyHabits(H).find((x) => !x.block);
-    return `<div class="card hello first">
-      <b class="first-h">เริ่มผจญภัยใน 3 ขั้น 🌟</b>
-      <ol class="steps"><li class="now"><span>1</span>เลือกกิจวัตร</li><li><span>2</span>กดทำ</li><li><span>3</span>รับ EXP</li></ol>
-      ${h ? `<button class="btn primary big" type="button" data-p="habit" data-id="${esc(h.id)}" data-loc="0">${esc(h.icon || '⭐')} ${esc(h.title)} · +${h.exp} EXP</button>
-        <span class="small muted center">หรือเลือกกิจวัตรอื่นจากปุ่มด้านล่าง</span>` : '<span class="small muted">เลือกกิจวัตรจากปุ่มด้านล่างได้เลย</span>'}
-    </div>`;
-  }
-
-  // ONE highlighted "ทำต่อ" (next best action)
-  function nextAction(D, H) {
-    const card = (icon, title, sub, btn) => `<div class="card next"><span class="next-tag">ทำต่อ</span>
-      <div class="next-row"><span class="next-ic" aria-hidden="true">${icon}</span><div class="next-txt"><b>${title}</b><span class="small muted">${sub}</span></div></div>${btn}</div>`;
-    if (D.chest_ready && !D.chest_claimed) return card('🎁', 'เปิดหีบสมบัติวันนี้', `ทำครบแล้ว! รับ +${D.chest_exp} EXP`, `<button class="btn primary big chest-ready" type="button" data-p="chest">เปิดหีบ +${D.chest_exp} EXP</button>`);
+  // The ONE next best action → { html, habit } (habit id is hidden from the tile grid while it is the CTA)
+  function nextAction(D, H, isNew) {
+    const cta = (lead, btn, habit) => ({ html: `<div class="hero-cta">${lead ? `<span class="hero-cta-l">${lead}</span>` : ''}${btn}</div>`, habit: habit || null });
+    const big = (cls, attrs, text) => `<button class="btn ${cls} big" type="button" ${attrs}>${text}</button>`;
+    if (D.chest_ready && !D.chest_claimed) return cta('ทำครบแล้ว!', big('primary chest-ready', 'data-p="chest"', `🎁 เปิดหีบ +${D.chest_exp} EXP`));
     const dq = D.dailies.find((q) => !q.claimed && q.progress >= q.target);
-    if (dq) return card('🏆', 'รับรางวัลภารกิจ', esc(dq.title), `<button class="btn primary big" type="button" data-p="daily" data-id="${esc(dq.id)}">รับ +${dq.exp} EXP</button>`);
+    if (dq) return cta('ภารกิจสำเร็จ: ' + esc(dq.title), big('primary', `data-p="daily" data-id="${esc(dq.id)}"`, `🏆 รับรางวัล +${dq.exp} EXP`));
     const mq = S.month && (S.month.templates || []).find((q) => !q.claimed && q.progress >= q.target);
-    if (mq) return card('🏅', 'รับรางวัลประจำเดือน', esc(mq.title), `<button class="btn primary big" type="button" data-p="monthly" data-id="${esc(mq.id)}">รับ +${mq.exp} EXP</button>`);
-    const list = easyHabits(H).filter((h) => !h.block && h.count < h.max).sort((a, b) => a.count - b.count);
-    if (list[0]) { const h = list[0]; return card(esc(h.icon || '⭐'), esc(h.title), `วันนี้ ${h.count}/${h.max} ครั้ง · แตะเดียวจบ`, `<button class="btn action big" type="button" data-p="habit" data-id="${esc(h.id)}" data-loc="0">ทำเลย +${h.exp} EXP</button>`); }
+    if (mq) return cta('ประจำเดือน: ' + esc(mq.title), big('primary', `data-p="monthly" data-id="${esc(mq.id)}"`, `🏅 รับรางวัล +${mq.exp} EXP`));
+    const easy = easyHabits(H).filter((h) => !h.block && h.count < h.max);
+    const h = isNew ? easy[0] : easy.slice().sort((a, b) => a.count - b.count)[0];
+    if (h) return cta(isNew ? 'เริ่มเลย — แตะครั้งเดียวได้ EXP' : `ทำต่อ · วันนี้ ${h.count}/${h.max} ครั้ง`,
+      big('primary', `data-p="habit" data-id="${esc(h.id)}" data-loc="0"`, `<span aria-hidden="true">${esc(h.icon || '⭐')}</span> ${esc(h.title)} · +${h.exp} EXP`), h.id);
     const pq = D.personal.find((q) => !q.done);
-    if (pq) return card('🎯', esc(pq.title), `ความคืบหน้า ${pq.progress}/${pq.target}${pq.unit ? ' ' + esc(pq.unit) : ''}`, `<button class="btn action big" type="button" data-p="log" data-id="${esc(pq.id)}">บันทึก +1</button>`);
-    if (!H) return '';
-    return card('🗺️', 'ภารกิจง่าย ๆ วันนี้ครบแล้ว!', 'ไปหางานจริงบนกระดาน หรือออกล่ามอนสเตอร์ต่อ', `<div class="row"><button class="btn action big" type="button" data-goq="board" style="flex:1">ไปกระดานงาน</button><button class="btn sec big" type="button" data-goq="monster" style="flex:1">ล่ามอนสเตอร์</button></div>`);
+    if (pq) return cta(`เป้าหมาย · ${pq.progress}/${pq.target}${pq.unit ? ' ' + esc(pq.unit) : ''}`, big('primary', `data-p="log" data-id="${esc(pq.id)}"`, `🎯 ${esc(pq.title)} · บันทึก +1`));
+    if (!H) return { html: '', habit: null };
+    return cta('ภารกิจง่าย ๆ วันนี้ครบแล้ว!', `<div class="row hero-2btn"><button class="btn primary big" type="button" data-goq="board">ไปกระดานงาน</button><button class="btn sec big" type="button" data-goq="monster">ล่ามอนสเตอร์</button></div>`);
+  }
+
+  // Top of "วันนี้": ONE compact card — greeting + streak, labelled EXP bar, today's count + chest, one primary CTA
+  function hero(D, H, next, isNew) {
+    const g = todayGoals(D), cur = Math.max(0, D.exp - D.level_start_exp), need = Math.max(1, D.next_level_exp - D.level_start_exp);
+    const lvPct = Math.max(0, Math.min(100, Math.round(cur / need * 100))), left = g.total - g.done;
+    const chest = D.chest_claimed ? '🎁 เปิดหีบวันนี้แล้ว เก่งมาก!' : D.chest_ready ? '🎁 หีบพร้อมเปิด!'
+      : left > 0 ? `🎁 อีก ${left} อย่าง เปิดหีบ +${D.chest_exp} EXP`
+      : D.dailies.some((q) => !q.claimed) ? '🎁 กดรับรางวัลภารกิจ แล้วเปิดหีบ'
+      : `🎁 ทำภารกิจให้ครบ เปิดหีบ +${D.chest_exp} EXP`;
+    const steps = isNew ? `<details class="hero-steps"><summary>มือใหม่? เริ่มผจญภัยใน 3 ขั้น</summary>
+        <ol><li><b class="num">1</b> เลือกกิจวัตร</li><li><b class="num">2</b> กดทำ</li><li><b class="num">3</b> รับ EXP</li></ol></details>` : '';
+    return `<div class="card wood hero hero-c">
+      <div class="hero-top"><b class="hero-hi">${partOfDay()} ${esc(playerName())}</b>
+        <span class="hero-streak" aria-label="ทำต่อเนื่อง ${D.streak} วัน">🔥 <b class="num">${D.streak}</b> วัน</span></div>
+      <div class="hero-xp"><span class="hero-lv num">Lv.${D.level}</span>
+        <div class="bar dark" role="progressbar" aria-label="EXP สู่เลเวล ${D.level + 1}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lvPct}" aria-valuetext="${num(cur)} จาก ${num(need)} EXP"><div style="width:${lvPct}%;background:var(--exp)"></div></div>
+        <span class="hero-xpn num">${num(cur)}/${num(need)}</span></div>
+      <span class="hero-chest">ทำแล้ว <b class="num">${g.done}/${g.total}</b> · ${chest}</span>
+      ${next.html}${steps}
+    </div>`;
   }
 
   function dailyCard(D) {
+    if (!D.dailies.length) return ''; // empty module stays hidden until there is something to do
     return `<div class="card stack"><div class="row between"><h2 style="font-size:16px">🎁 ภารกิจเปิดหีบ</h2><span class="small muted">รีเซ็ตเที่ยงคืน</span></div>
       ${D.dailies.length ? D.dailies.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target)} ${q.progress}/${q.target}</div></div>
         ${q.claimed ? `<span class="small muted">+${q.exp} ✓</span>` : `<button class="btn ${q.progress >= q.target ? 'action' : 'sec'} sm" data-p="daily" data-id="${esc(q.id)}" ${q.progress >= q.target ? '' : 'disabled'}>รับ +${q.exp}</button>`}</div>`).join('')
-        : '<div class="empty">ยังไม่มีภารกิจรายวัน — ทำกิจวัตรด้านบนไปก่อนได้เลย</div>'}</div>`;
+        : ''}</div>`;
   }
 
   // shortcuts into the less-used pages (not tabs: each opens a page with a "‹ วันนี้" back button)
-  const doors = () => `<div class="doors">${[['food', '🍜', 'ร้านอาหาร', 'ใช้ Gold'], ['month', '📅', 'เดือนนี้', 'รางวัลสะสม'], ['personal', '🎯', 'เป้าหมาย', 'ตั้งเอง']]
-    .map(([k, e, t, sub]) => `<button class="door" type="button" data-psub="${k}"><span aria-hidden="true">${e}</span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>`;
+  // compact: one row of 48px chips (the sub-line moves into the accessible name)
+  const doors = () => `<div class="doors doors-c" role="group" aria-label="หน้าอื่น ๆ">${[['food', '🍜', 'ร้านอาหาร', 'ใช้ Gold ซื้ออาหาร'], ['month', '📅', 'เดือนนี้', 'รางวัลสะสมรายเดือน'], ['personal', '🎯', 'เป้าหมาย', 'ตั้งเป้าหมายเอง']]
+    .map(([k, e, t, sub]) => `<button class="door" type="button" data-psub="${k}" aria-label="${t} — ${sub}" title="${sub}"><span aria-hidden="true">${e}</span><b>${t}</b></button>`).join('')}</div>`;
 
   function personalList(D) {
     return D.personal.length ? D.personal.map((q) => `<div class="tx">${check(q.done)}<div style="flex:1;min-width:0"><div>${esc(q.title)} <span class="small muted">${REPEAT[q.repeat]}</span></div>
@@ -101,9 +92,9 @@
       : `<div class="empty stack" style="gap:8px;align-items:center"><span>ยังไม่มีเป้าหมายของตัวเอง</span><button class="btn sec sm" type="button" data-psub="personal">🎯 ตั้งเป้าหมายแรก</button></div>`;
   }
 
-  // "Today" home: hero → (first steps | ทำต่อ) → one-tap tiles → chest missions → doors → ดูทั้งหมด
+  // "Today" home: compact hero (with the one CTA) → one-tap tiles → chest missions → doors → ดูทั้งหมด
   function todayView(D) {
-    const H = S.habits, first = firstSteps(D, H);
+    const H = S.habits, isNew = isNewPlayer(D, H), next = nextAction(D, H, isNew);
     const all = H ? `<details class="all" data-keep="all" ${S._todayAll ? 'open' : ''}><summary><span>ดูทั้งหมด</span><small>กิจวัตร ${H.habits.length} อย่าง · เป้าหมาย · กติกา</small></summary>
       <div class="stack" style="margin-top:12px">
         <div class="card wood stack">${App.buffBar ? App.buffBar(H) : ''}
@@ -115,18 +106,19 @@
           <span class="small muted">• กิจวัตรให้ EXP และ Gold — เอา Gold ไปซื้อของกินที่ 🍜 ร้านอาหาร</span>
           <span class="small muted">• แต่ละกิจวัตรมีจำนวนครั้งต่อวันและช่วงเวลา กันกดรัว</span></div>
       </div></details>` : '';
-    return hero(D) + (first || nextAction(D, H)) + quickTiles(H) + '<div class="stack">' + dailyCard(D) + doors() + all + '</div>';
+    return hero(D, H, next, isNew) + quickTiles(H, next.habit) + '<div class="stack">' + dailyCard(D) + doors() + all + '</div>';
   }
 
   // Big one-tap habit tiles (no photo / GPS / check-in needed) so a new player gets a reward on tap one.
-  function quickTiles(H) {
+  function quickTiles(H, ctaId) {
     if (!H) return '<div class="tiles" aria-busy="true">' + '<div class="skeleton" style="height:116px"></div>'.repeat(3) + '</div><div style="height:16px"></div>';
     const easy = easyHabits(H);
     const rank = (h) => (!h.block ? 0 : h.count < h.max ? 1 : 2);
-    const list = easy.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 6);
+    // the habit that is the hero CTA is not drawn again as a tile
+    const list = easy.filter((h) => h.id !== ctaId).sort((a, b) => rank(a) - rank(b)).slice(0, 6);
+    if (!list.length && ctaId) return '';
     if (!list.length) return '<div class="empty" style="margin-bottom:16px">ยังไม่มีกิจวัตรแบบแตะครั้งเดียว — เปิด “ดูทั้งหมด” ด้านล่างเพื่อเลือกกิจวัตรอื่น</div>';
-    const doneN = easy.filter((h) => h.count >= h.max).length;
-    return `<div class="sec-h" id="tilesHead"><h2>แตะเดียว ได้ EXP</h2><span class="small muted">ครบแล้ว ${doneN}/${easy.length}</span></div>
+    return `<div class="sec-h" id="tilesHead"><h2>แตะเดียว ได้ EXP</h2></div>
       <div class="tiles">${list.map((h) => {
         const can = !h.block, done = h.count >= h.max;
         const label = `${h.title} ${can ? 'ได้ ' + h.exp + ' EXP' : blockText(h)}`;
@@ -147,9 +139,9 @@
       <div class="card stack"><div class="row between"><h2 style="font-size:16px">ภารกิจประจำเดือน</h2><span class="small muted">${M.slots} ช่อง${M.next_slot_level ? ' · ช่องถัดไปที่ Lv.' + M.next_slot_level : ''}</span></div>
         ${M.templates.length ? '' : '<div class="empty">เดือนนี้ยังไม่มีภารกิจประจำเดือน — ทำกิจวัตรทุกวันไว้ก่อน แล้วแวะมาดูใหม่</div>'}${M.templates.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target, 'var(--exp)')} ${num(q.progress)}/${num(q.target)}</div></div>
           ${q.claimed ? `<span class="small muted">+${q.exp}</span>` : `<button class="btn ${q.progress >= q.target ? 'action' : 'sec'} sm" data-p="monthly" data-id="${q.id}" ${q.progress >= q.target ? '' : 'disabled'}>รับ +${q.exp}</button>`}</div>`).join('')}</div>
-      <div class="card wood stack"><h2 style="font-size:16px">รางวัลสะสมเดือนนี้</h2><span class="small" style="color:var(--on-wood-muted)">สำเร็จภารกิจประจำเดือนแล้ว ${M.claimed} อย่าง</span>
+      ${M.track.length ? `<div class="card wood stack"><h2 style="font-size:16px">รางวัลสะสมเดือนนี้</h2><span class="small" style="color:var(--on-wood-muted)">สำเร็จภารกิจประจำเดือนแล้ว ${M.claimed} อย่าง</span>
         ${M.track.map((t) => { const need = t.step; const can = !t.claimed && M.claimed >= need; return `<div class="row between dash" style="border-color:var(--wood-line)"><span>ขั้น ${t.step}: ${esc(t.label)} <span class="small" style="color:var(--on-wood-muted)">(ครบ ${need} อย่าง)</span></span>
-          ${t.claimed ? '<span class="small" style="color:var(--crystal)">รับแล้ว</span>' : `<button class="btn primary sm" data-p="track" data-step="${t.step}" ${can ? '' : 'disabled'}>รับ</button>`}</div>`; }).join('')}</div>
+          ${t.claimed ? '<span class="small" style="color:var(--crystal)">รับแล้ว</span>' : `<button class="btn primary sm" data-p="track" data-step="${t.step}" ${can ? '' : 'disabled'}>รับ</button>`}</div>`; }).join('')}</div>` : ''}
     </div>`;
   }
 

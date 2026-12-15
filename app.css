@@ -727,7 +727,6 @@ details[open]>.sum-row::after{transform:rotate(180deg)}
 .ch-tabs{margin:0 0 12px;position:sticky;top:calc(64px + env(safe-area-inset-top));z-index:6}
 .ch-tabs .dot{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 5px;border-radius:999px;background:var(--danger);color:#fff;font-size:12px;font-weight:600;margin-left:2px}
 .ch-key:focus-visible,.stat-name:focus-visible,.step:focus-visible,.dslot:focus-visible,.pick:focus-visible,.mon-row:focus-visible,.ward-item:focus-visible,.swatch:focus-visible{outline:3px solid var(--teal-600);outline-offset:2px}
-@media (min-width:900px){.ch-tabs{top:77px}}
 
 /* stats */
 .pts-chip{font-size:13px;padding:4px 10px;border-radius:999px;border:1.5px solid var(--brass-600);color:var(--ink-muted)}
@@ -842,3 +841,223 @@ button[data-buy].btn.primary.sm{min-width:var(--tap)}
 #packPanel:not(:empty)~#assocPanel:not(:empty),#packPanel:not(:empty)~#deckPanel,#assocPanel:not(:empty)~#deckPanel{margin-top:12px}
 .rchip.rc-off{color:var(--ink-muted);background:var(--parchment-200);border:1.5px dashed var(--wood-line)}
 b,strong{font-weight:600}
+
+/* ==== P2 Builder E ==== (layout & hierarchy: compact Today hero, labelled HUD XP, compact doors, hide empty modules) */
+/* HUD: labelled XP bar; name truncates, coin pills keep their width */
+.hud .who{min-width:0;flex:1 1 auto;overflow:hidden}
+.hud .who b{display:block;max-width:100%}
+.hud .coin,.hud .icon-btn,.hud .portrait{flex:none}
+.hud-xp{display:flex;align-items:center;gap:6px;min-width:0}
+.hud-lv{flex:none;font-size:12px;line-height:1.3;font-weight:600;color:var(--gold-200)}
+.hud-xp .mini-exp{flex:1 1 auto;min-width:24px}
+.hud .portrait .lvl{display:none} /* level now reads as "Lv N" beside the bar */
+/* Today: ONE compact top card */
+.hero.hero-c{display:flex;flex-direction:column;align-items:stretch;gap:8px;margin-bottom:16px;padding:12px 14px 14px}
+.hero-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;min-width:0}
+.hero-c .hero-hi{font:500 17px/1.3 var(--font-display);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hero-streak{flex:none;font-size:13px;line-height:1.3;color:var(--on-wood-muted);white-space:nowrap}
+.hero-streak b{color:var(--gold-500);font-size:15px}
+.hero-xp{display:flex;align-items:center;gap:8px;font-size:12px;line-height:1.3;color:var(--on-wood-muted)}
+.hero-xp .bar{flex:1;height:6px}.hero-xp .bar>div{height:6px}
+.hero-lv{flex:none;font-weight:600;color:var(--on-wood);font-size:13px}
+.hero-xpn{flex:none;white-space:nowrap}
+.hero-c .hero-chest{font-size:13px;line-height:1.4;color:var(--gold-500);font-weight:600}
+.hero-c .hero-chest b{color:var(--on-wood)}
+.hero-cta{display:flex;flex-direction:column;gap:4px;margin-top:2px}
+.hero-cta-l{font-size:12px;line-height:1.3;color:var(--on-wood-muted);overflow-wrap:anywhere}
+.hero-cta .btn.big{min-height:52px;line-height:1.3;padding:6px 14px;text-align:center;overflow-wrap:anywhere}
+.hero-2btn{gap:8px}.hero-2btn .btn.big{flex:1;width:auto}
+.hero-steps>summary{list-style:none;cursor:pointer;min-height:var(--tap);display:flex;align-items:center;gap:6px;font-size:13px;line-height:1.3;color:var(--on-wood);border-top:1px dashed var(--wood-line);margin-top:2px}
+.hero-steps>summary::-webkit-details-marker{display:none}
+.hero-steps>summary::after{content:'▾';margin-left:auto;color:var(--gold-500)}
+.hero-steps[open]>summary::after{content:'▴'}
+.hero-steps>summary:focus-visible{outline:3px solid var(--gold-500);outline-offset:2px}
+.hero-steps ol{list-style:none;margin:0;padding:0 0 2px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;line-height:1.3;color:var(--on-wood-muted)}
+.hero-steps li b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--gold-500);color:var(--ink);font-size:12px;margin-right:4px}
+/* compact page shortcuts: one row of 48px chips */
+.doors.doors-c{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.doors-c .door{flex-direction:row;justify-content:center;gap:6px;min-height:var(--tap);padding:4px 6px;box-shadow:var(--depth-1) var(--parchment-pin)}
+.doors-c .door span{font-size:20px}
+.doors-c .door b{font:500 13px/1.3 var(--font-display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+/* empty modules stay hidden until they have content */
+#guildBirthdays:not(:has(.tx)){display:none}
+.side-panel:not(:has(#birthdayList .tx)){display:none}
+@media (prefers-reduced-motion:reduce){.hud-xp .mini-exp>i,.hero-xp .bar>div{transition:none}}
+
+/* ==== P2 Builder H ==== (quests.js layout & hierarchy: filter row, locked cards, quest sheet order, post form, states, tablet grid) */
+/* filter row: fade the edge(s) that hide more chips; 'ทั้งหมด' is first and never cut */
+.qb-chips{scroll-padding-inline:16px;--fade:28px}
+.qb-chips.fade-r{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - var(--fade) - 12px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - var(--fade) - 12px),transparent)}
+.qb-chips.fade-l{-webkit-mask-image:linear-gradient(90deg,transparent,#000 calc(var(--fade) + 12px));mask-image:linear-gradient(90deg,transparent,#000 calc(var(--fade) + 12px))}
+.qb-chips.fade-l.fade-r{-webkit-mask-image:linear-gradient(90deg,transparent,#000 calc(var(--fade) + 12px),#000 calc(100% - var(--fade) - 12px),transparent);mask-image:linear-gradient(90deg,transparent,#000 calc(var(--fade) + 12px),#000 calc(100% - var(--fade) - 12px),transparent)}
+.qb-chip{line-height:1.3}
+/* locked / not-yet-available quest: flatter, greyed, lock badge, grey price, ghost "how to unlock" button.
+   (the ~.8 dim is done with colour + grayscale, not opacity, so every text stays AA) */
+.qb.is-locked{background:var(--parchment-200);border-color:var(--brass-600);box-shadow:var(--depth-1) var(--parchment-pin)}
+.qb.is-locked::before{filter:grayscale(1);opacity:.8}
+.qb.is-locked .qb-top{padding-right:40px;filter:grayscale(.75)}
+.qb.is-locked h3{color:var(--ink-soft)}
+.qb.is-locked .qb-meta{color:var(--ink-soft)}
+.qb.is-locked .qb-reward .gold{color:var(--ink-soft)}
+.qb.is-locked .coin-ico{filter:grayscale(1)}
+.qb.is-locked .qb-exp{background:var(--parchment-100);border-color:var(--brass-600);color:var(--ink-soft)}
+.qb.is-locked .qb-foot{border-top-color:var(--brass-600)}
+.qb-lockbadge{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:15px;line-height:1;background:var(--wood-800);color:var(--on-wood);border:1.5px solid var(--brass-500);box-shadow:0 1px 0 var(--wood-900)}
+.btn.qb-unlock{background:transparent;color:var(--teal-ink);border:1.5px solid var(--teal-600);box-shadow:none;font-size:14px;line-height:1.3;white-space:normal;text-align:start;padding:6px 14px;min-height:48px;max-width:100%}
+.btn.qb-unlock>span:last-child{min-width:0;overflow-wrap:anywhere}
+.qb.is-locked .qb-foot .qb-reward{flex:none}
+.qb.is-locked .qb-foot .qb-unlock{flex:1 1 180px;justify-content:flex-start}
+/* quest sheet: key facts card (reward · where · when), the rest folded */
+.qs-facts{display:flex;flex-direction:column;gap:8px;margin:0;padding-top:8px;border-top:1px dashed var(--brass-500)}
+.qs-facts>div{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:8px;align-items:start}
+.qs-facts dt{font-size:13px;line-height:1.45;color:var(--ink-soft);font-weight:600}
+.qs-facts dd{margin:0;font-size:15px;line-height:1.45;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.qs-sub{font-size:13px;font-weight:400;color:var(--ink-soft)}
+.qs-facts dd>.qs-sub:last-child:not(:first-child){display:inline}
+.qs-nav{margin-top:8px}
+.qs-nav .btn{min-height:var(--tap)}
+.qs-detail>summary .small{font-weight:400;color:var(--ink-soft)}
+.qs-desc{margin:0;white-space:pre-line;overflow-wrap:anywhere;line-height:1.55}
+.qs .kv dt{font-size:13px;line-height:1.4;color:var(--ink-soft)}
+/* payment / small print: >=13px, dark enough for AA on parchment */
+.qs-fine{font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.qs-pay .qs-fine{display:block}
+.sheet-head h2{overflow-wrap:anywhere;min-width:0}
+/* post form: the occupation select sits in the main form; tap-sized selects; readable note */
+.qp select,.qp input:not([type=checkbox]):not([type=radio]):not([type=file]){min-height:var(--tap)}
+.qp-hint{margin-top:-4px;line-height:1.45;color:var(--ink-soft)}
+#postNote{font-size:13px;line-height:1.5;color:var(--ink-soft)}
+.qp-more:not([open])>:not(summary){display:none}
+/* states: loading skeleton spans the grid like the empty box */
+.qb-skel{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}
+.qb-skel .skeleton{height:168px;border-radius:var(--r-lg)}
+.qb-empty{line-height:1.45}
+.qb-empty .small{color:var(--ink-soft)}
+/* tablet: cards keep their natural height (no stretched blank gaps); content width capped */
+@media (min-width:600px){
+  #boardList,#qsub-mine .grid{align-items:start;grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}
+  #boardList .qb .qb-foot,#qsub-mine .qb .qb-foot{margin-top:4px}
+  #qsub-board,#qsub-mine{max-width:880px;margin-inline:auto}
+}
+@media (prefers-reduced-motion:reduce){.qb-chips{scroll-behavior:auto}.qb-skel .skeleton{animation:none}}
+
+/* ==== P2 Builder F ==== */
+/* Character: sub-tabs first (sticky), compact hero (model ~220px beside name/EXP), sign-out out of the gameplay screen */
+#view-char>.ch-tabs{margin:0 0 12px}
+.f-hero{display:grid;grid-template-columns:minmax(0,46%) minmax(0,1fr);gap:10px 12px;align-items:center}
+.f-hero .ch-portrait{min-height:0;padding-bottom:38px}
+.char-hero.f-hero .avatar-stage{height:220px}
+.char-hero.f-hero .avatar-hint{top:calc(100% + 4px);bottom:auto;left:0;right:0;white-space:normal;font-size:12px;line-height:1.3;text-align:center}
+.f-side{display:flex;flex-direction:column;gap:10px;min-width:0}
+.f-hero .ch-id{margin-top:0;gap:8px;flex-wrap:wrap}
+.f-hero .ch-lv{width:52px;height:52px;font-size:21px}
+.f-hero .ch-name{font-size:19px;line-height:1.3}
+.f-handle{display:block;color:var(--on-wood-muted);overflow-wrap:anywhere;line-height:1.35}
+.f-hero .ch-exp{display:flex;flex-direction:column;gap:4px}
+.f-exp{color:var(--on-wood-muted);line-height:1.35}
+.f-hero .ch-next{grid-column:1/-1}
+#charFoot{display:none!important}
+.f-signout{display:flex;justify-content:center;margin-top:8px}
+.f-link{min-height:var(--tap);padding:0 16px;background:none;border:0;color:var(--ink-soft);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:3px;cursor:pointer;border-radius:var(--r-md)}
+.f-link:hover{color:var(--danger-ink)}
+.f-link:focus-visible{outline:3px solid var(--teal-600);outline-offset:2px}
+.f-radar{border-top:1px dashed var(--brass-500);margin-top:2px}
+.f-radar>summary{color:var(--ink-soft);font-weight:600}
+@media (min-width:600px){.char-hero.f-hero .avatar-stage{height:240px}}
+
+/* Deck: deck first, one-line draw box, guild-shop rows, locked cards folded */
+#deckPanel~#packPanel:not(:empty),#deckPanel~#assocPanel:not(:empty){margin-top:16px}
+#assocPanel>*+*{margin-top:12px}
+.f-pack{gap:6px;padding:12px}
+.f-pack-row{display:flex;align-items:center;gap:10px}
+.f-pack-ico{font-size:26px;line-height:1;flex:none}
+.f-pack-txt{flex:1;min-width:0;display:flex;flex-direction:column;line-height:1.35}
+.f-pack-txt b{font-family:var(--font-display);font-size:16px;font-weight:500}
+.f-pack-txt .small{color:var(--on-wood-muted)}
+.f-pack-cta{flex:none;padding:0 14px;font-size:14px;white-space:nowrap}
+.f-shop{gap:8px}
+.f-shop-row{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:8px 0;border-top:1px dashed var(--brass-500)}
+.f-shop-row:first-of-type{border-top:0}
+.f-shop-main{display:flex;flex-direction:column;gap:2px;min-width:0;line-height:1.35}
+.f-shop-main b{overflow-wrap:anywhere}
+.f-shop-row .btn{flex:none;white-space:nowrap}
+.f-locked{grid-column:1/-1;border:1.5px dashed var(--wood-line);border-radius:var(--r-lg);padding:0 12px;background:var(--parchment-200)}
+.f-locked>summary{padding:6px 0}
+.f-locked>summary>span{display:flex;flex-direction:column;line-height:1.35}
+.f-locked-sub{font-weight:400}
+.f-locked-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;padding:4px 0 12px}
+@media (max-width:420px){.f-locked-grid{grid-template-columns:1fr 1fr;gap:10px}.f-locked-grid .jcard{padding:12px}.f-locked-grid .jc-name{font-size:15px}}
+@media (max-width:359px){.f-pack-row{flex-wrap:wrap}.f-pack-cta{width:100%}}
+
+/* Monsters: the map toggle is a real secondary button */
+.mon-mapbox>summary.mon-mapbtn{display:flex;width:100%;list-style:none;font-weight:600}
+.mon-mapbox>summary.mon-mapbtn::-webkit-details-marker{display:none}
+.mon-mapbox .mm-hide,.mon-mapbox[open] .mm-show{display:none}
+.mon-mapbox[open] .mm-hide{display:inline}
+.mon-mapbtn:focus-visible{outline:3px solid var(--teal-600);outline-offset:2px}
+
+/* ==== P2 Builder G ==== */
+/* guild / family: one pane at a time */
+.dg-seg{margin:0}
+#view-guild.gf-fam>.section:first-child{margin-bottom:12px}
+#view-guild .dg-alert{margin-bottom:0}
+.dg-seg button{font-size:14px;line-height:1.3}
+.dg-fold>summary{list-style:none;min-height:var(--tap);display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:600;color:var(--teal-ink);border-top:1px dashed var(--parchment-pin)}
+.dg-fold>summary::-webkit-details-marker{display:none}
+.dg-fold>summary::after{content:'▾';margin-left:auto;font-size:14px}
+.dg-fold[open]>summary::after{content:'▴'}
+.dg-fold>.grid{margin-top:4px}
+.dg-fold-li{list-style:none}
+.dg-pending{border:2px solid var(--gold-500);scroll-margin-top:96px}
+.dg-leave-row{display:flex;justify-content:center;margin-top:18px}
+.dg-leave-link{background:none;border:0;min-height:var(--tap);padding:0 14px;color:var(--danger-ink);font-size:13px;line-height:1.3;text-decoration:underline;text-underline-offset:3px;cursor:pointer;border-radius:var(--r-md)}
+.dg-leave-link:focus-visible{outline:3px solid var(--teal-600);outline-offset:2px}
+.dg-leave-link.busy{opacity:.6}
+/* wallet: folded explainer, PromptPay setup and the small shop */
+.dw-folds{display:flex;flex-direction:column;gap:10px}
+.dw-fold{padding:0 14px}
+.dw-fold>summary{list-style:none;min-height:52px;display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:600;line-height:1.3}
+.dw-fold>summary::-webkit-details-marker{display:none}
+.dw-fold>summary::after{content:'▾';color:var(--ink-muted);font-size:14px;margin-left:auto}
+.dw-fold-note+*,.dw-fold>summary:has(.dw-fold-note)::after{margin-left:0}
+.dw-fold[open]>summary::after{content:'▴'}
+.dw-fold[open]{padding-bottom:14px}
+.dw-fold-note{margin-left:auto;font-size:12.5px;font-weight:400;color:var(--ink-muted)}
+.dw-fold>summary:focus-visible{outline:3px solid var(--teal-600);outline-offset:2px;border-radius:var(--r-sm)}
+.dw-explain{margin:4px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:1.5}
+.dw-tiers{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.dw-actions .btn:disabled,.dw-actions .btn.btn:disabled{border-style:solid}
+/* food: owned strip, short shop cards, full-plate state */
+.df-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 4px;scroll-snap-type:x proximity;scrollbar-width:none}
+.df-strip::-webkit-scrollbar,.df-cats::-webkit-scrollbar{display:none}
+.df-own{flex:none;width:72px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px 4px;background:var(--paper);border:1.5px solid var(--gold-500);border-radius:var(--r-md);scroll-snap-align:start;text-align:center}
+.df-own-emo{font-size:28px;line-height:1.2}
+.df-own-n{font:600 12px/1.3 var(--font-num);color:var(--ink-soft);font-variant-numeric:lining-nums tabular-nums}
+.df-own-name{font-size:12px;line-height:1.35;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-soft)}
+.df-own .df-eat{width:100%;min-height:var(--tap);padding:0;font-size:14px;margin-top:2px}
+.df-own-wait{width:100%;min-height:var(--tap);margin-top:2px;display:flex;align-items:center;justify-content:center;border-radius:var(--r-md);background:var(--parchment-200);border:1.5px solid var(--brass-600);color:var(--ink-muted);font-size:16px}
+.df-plate{display:flex;align-items:center;gap:10px;background:var(--teal-tint);border:1.5px solid var(--teal-line);color:var(--teal-ink);border-radius:var(--r-md);padding:8px 12px;font-size:13px;line-height:1.4}
+.df-plate-ico{font-size:24px;line-height:1}
+.df-plate b{font-family:var(--font-num);font-variant-numeric:lining-nums tabular-nums}
+.df-cats{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;padding:2px 0 4px;scrollbar-width:none}
+.df-cats>.pill{flex:none}
+.df-shop{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+@media (min-width:700px){.df-shop{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}}
+.df-shop .food-card{padding:10px 8px;gap:4px}
+.df-shop .food-emoji{font-size:36px}
+.df-shop .food-card b{line-height:1.35}
+.df-buff{font-size:12.5px;font-weight:600;line-height:1.35;color:var(--gold-ink-2);background:var(--gold-tint);border:1px solid var(--gold-500);border-radius:999px;padding:2px 8px;max-width:100%}
+.df-shop .food-card .btn{width:100%;padding:0 6px}
+/* edge fade on horizontally scrolling chip rows (set by food.js from the scroll position) */
+.g-fade[data-fade="r"]{-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 32px),transparent)}
+.g-fade[data-fade="l"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px);mask-image:linear-gradient(to right,transparent,#000 32px)}
+.g-fade[data-fade="lr"]{-webkit-mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent);mask-image:linear-gradient(to right,transparent,#000 32px,#000 calc(100% - 32px),transparent)}
+@media (prefers-reduced-motion:reduce){.df-strip{scroll-snap-type:none}.df-cats,.df-strip{scroll-behavior:auto}}
+.qs-dock:has(>.small){background:linear-gradient(180deg,rgba(241,228,198,0),var(--parchment-300) 12px)}
+.qs-dock>.small{line-height:1.4;color:var(--ink-soft)}
+.qp .form2 label.f .qp-err{margin-top:2px}
+.dfood .card.wood .muted-chip{border-style:solid}
+
+/* ==== P2 final fixes ==== */
+/* .ch-tabs sticky offset: header is ~82.4px tall from 521px up (63px below), so tabs must stick at 83px there. The old 900px rule (77px) is removed. */
+@media (min-width:521px){.ch-tabs{top:calc(83px + env(safe-area-inset-top))}}

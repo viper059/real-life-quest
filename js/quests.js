@@ -54,7 +54,8 @@
       sb.from('reviews').select('quest_id').eq('reviewer_id', uid),
       sb.from('quests').select(QSEL).or(`poster_id.eq.${uid},worker_id.eq.${uid}`).eq('status', 'completed').in('payment_status', PAY_OPEN).order('completed_at', { ascending: false })
     ]);
-    if (b.error) throw b.error;
+    if (b.error) { boardState = 'error'; try { renderBoard(); } catch (_) { /* ignore */ } throw b.error; }
+    boardState = 'ready';
     S.board = b.data || [];
     S.mine = { pay: pd.data || [], applied: (apps.data || []).map((a) => a.quest).filter(Boolean), working: w.data || [], posted: p.data || [], history: h.data || [] };
     S.myReviews = new Set((rv.data || []).map((r) => r.quest_id));
@@ -97,10 +98,13 @@
     const meta = [distText(q), '⏱ ' + hours(q.est_minutes),
       ctx === 'board' || ctx === 'applied' ? '👤 ' + esc(nameOf(q.poster)) + ' · ' + rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count) : '',
       q.due_at ? '📅 ส่งภายใน ' + when(q.due_at) : ''].filter(Boolean);
-    const btn = cta.kind === 'lock' ? `<span class="qb-lock">🔒 ${esc(cta.text)}</span>`
+    const locked = cta.kind === 'lock';
+    // locked: a ghost button that says how to unlock (opening the quest shows the unlock step) — never a dead end
+    const btn = locked ? `<span class="btn qb-cta qb-unlock"><span aria-hidden="true">🔓</span><span>ปลดล็อก: ${esc(cta.text)}</span></span>`
       : ['wait', 'done'].includes(cta.kind) ? `<span class="qb-wait${cta.kind === 'done' ? ' ok' : ''}">${esc(cta.text)}</span>`
         : `<span class="btn ${cta.kind} qb-cta">${esc(cta.text)}</span>`;
-    return `<button type="button" class="card q qb${urgent ? ' is-urgent' : ''}" data-quest="${q.id}">
+    return `<button type="button" class="card q qb${urgent ? ' is-urgent' : ''}${locked ? ' is-locked' : ''}" data-quest="${q.id}">
+      ${locked ? '<span class="qb-lockbadge" aria-hidden="true">🔒</span><span class="qsr">ยังรับไม่ได้ · </span>' : ''}
       <span class="qb-top">
         ${urgent ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span>
@@ -117,8 +121,9 @@
       </span>
     </button>`;
   }
-  const emptyBox = (title, sub, post) => `<div class="empty qb-empty"><div class="qb-empty-ico" aria-hidden="true">📜</div><b>${title}</b>${sub ? `<span class="small">${sub}</span>` : ''}${post ? '<button type="button" class="btn primary" data-post>+ โพสต์เควสต์แรก</button>' : ''}</div>`;
-  const list = (items, ctx, empty) => items.length ? items.map((q) => questCard(q, ctx)).join('') : (typeof empty === 'string' ? `<div class="empty">${empty}</div>` : emptyBox(...empty));
+  // One empty/loading/error look everywhere on the board, "my quests" and the quest sheet.
+  const emptyBox = (title, sub, post, ico, extra) => `<div class="empty qb-empty"><div class="qb-empty-ico" aria-hidden="true">${ico || '📜'}</div><b>${title}</b>${sub ? `<span class="small">${sub}</span>` : ''}${post ? '<button type="button" class="btn primary" data-post>+ โพสต์เควสต์แรก</button>' : ''}${extra || ''}</div>`;
+  const list = (items, ctx, empty) => items.length ? items.map((q) => questCard(q, ctx)).join('') : (typeof empty === 'string' ? (empty ? emptyBox(empty, '', false, '🗒️') : '') : emptyBox(...empty));
 
   /* ---------- board ---------- */
   let onlyUrgent = false;
@@ -137,17 +142,47 @@
   const oldRow = $('nearBtn') && $('nearBtn').parentElement;
   if (oldRow && oldRow !== chipsRow.parentElement && oldRow.contains(document.querySelector('[data-view]'))) oldRow.classList.add('hidden');
   chipsRow.classList.add('qb-chips'); chipsRow.setAttribute('role', 'toolbar'); chipsRow.setAttribute('aria-label', 'ตัวกรองเควสต์');
+  // Edge fades only on the side that has more chips hidden, so a cut-off chip reads as "scroll for more".
+  function chipFades() {
+    const max = chipsRow.scrollWidth - chipsRow.clientWidth;
+    chipsRow.classList.toggle('fade-l', chipsRow.scrollLeft > 4);
+    chipsRow.classList.toggle('fade-r', max > 4 && chipsRow.scrollLeft < max - 4);
+  }
+  // Bring the chosen category chip fully into view (sideways only: never scrolls the page).
+  let chipFocus = null;
+  function showActiveChip() {
+    const b = chipsRow.querySelector('[data-cat][aria-pressed="true"]'); if (!b || !chipsRow.clientWidth) return;
+    const pad = 36, r = b.getBoundingClientRect(), box = chipsRow.getBoundingClientRect();
+    let to = null;
+    if (r.left < box.left + pad) to = chipsRow.scrollLeft - (box.left + pad - r.left);
+    else if (r.right > box.right - pad) to = chipsRow.scrollLeft + (r.right - (box.right - pad));
+    if (to == null) return;
+    const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    try { chipsRow.scrollTo({ left: Math.max(0, to), behavior: calm ? 'auto' : 'smooth' }); } catch (_) { chipsRow.scrollLeft = Math.max(0, to); }
+  }
+  chipsRow.addEventListener('scroll', chipFades, { passive: true });
+  window.addEventListener('resize', chipFades);
+  // Board states before the first load and after a failed load (same look as the empty board).
+  let boardState = 'loading';
+  const skeletonCards = '<div class="qb-skel" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div><span class="qsr">กำลังโหลดเควสต์</span></div>';
+  if (!$('boardList').innerHTML.trim()) $('boardList').innerHTML = skeletonCards;
   function renderBoard() {
     const base = nearFilter(S.board);
     const count = (k) => base.filter((q) => k === 'all' || q.category === k).length;
     const nUrgent = base.filter((q) => urgentLeft(q) > 0).length;
     const cats = ['all', ...Object.keys(CATS).filter((k) => k !== 'family')];
     const chip = (attrs, pressed, label, extra) => `<button type="button" class="pill qb-chip${extra || ''}" ${attrs} aria-pressed="${!!pressed}">${label}</button>`;
-    chipsRow.innerHTML = chip('data-f="map"', S.view === 'map', '🗺 แผนที่')
+    // 'ทั้งหมด' first (always on screen, also clears the urgent filter), then view tools, then the categories
+    const left = chipsRow.scrollLeft;
+    chipsRow.innerHTML = chip('data-cat="all"', S.cat === 'all' && !onlyUrgent, `ทั้งหมด <span class="qb-n">${count('all')}</span>`)
+      + chip('data-f="map"', S.view === 'map', '🗺 แผนที่')
       + chip('data-f="near"', S.near, '📍 ใกล้ฉัน')
       + (nUrgent || onlyUrgent ? chip('data-f="urgent"', onlyUrgent, `🔥 ด่วน <span class="qb-n">${nUrgent}</span>`, ' hot') : '')
       + '<span class="qb-sep" aria-hidden="true"></span>'
-      + cats.map((k) => { const n = count(k); return k !== 'all' && !n && S.cat !== k ? '' : chip(`data-cat="${k}"`, S.cat === k, `${k === 'all' ? 'ทั้งหมด' : CATS[k].label} <span class="qb-n">${n}</span>`); }).join('');
+      + cats.slice(1).map((k) => { const n = count(k); return !n && S.cat !== k ? '' : chip(`data-cat="${k}"`, S.cat === k, `${CATS[k].label} <span class="qb-n">${n}</span>`); }).join('');
+    chipsRow.scrollLeft = left; // a realtime redraw must not jump the row back to the start
+    if (chipFocus !== S.cat) { chipFocus = S.cat; requestAnimationFrame(showActiveChip); }
+    requestAnimationFrame(chipFades);
     if ($('nearBtn')) $('nearBtn').setAttribute('aria-pressed', S.near);
     document.querySelectorAll('[data-view]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.view === S.view));
     const items = boardItems();
@@ -155,7 +190,9 @@
       : S.near ? ['ยังไม่มีเควสต์ใกล้คุณ (15 กม.)', 'ลองปิด "ใกล้ฉัน" หรือโพสต์เควสต์แรกในย่านนี้', true]
         : S.cat !== 'all' ? ['ยังไม่มีเควสต์ในหมวดนี้', 'ลองหมวดอื่น หรือโพสต์เควสต์แรกเลย', true]
           : ['ยังไม่มีเควสต์ใกล้คุณ', 'ลองโพสต์เควสต์แรก — คนแถวนี้จะเห็นบนกระดาน', true];
-    $('boardList').innerHTML = list(items, 'board', empty);
+    $('boardList').innerHTML = boardState === 'loading' && !S.board.length ? skeletonCards
+      : boardState === 'error' && !S.board.length ? emptyBox('โหลดกระดานเควสต์ไม่ได้', 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, '⚠️', '<button type="button" class="btn primary" data-qreload>ลองอีกครั้ง</button>')
+        : list(items, 'board', empty);
     $('boardList').classList.toggle('hidden', S.view === 'map');
     $('radar').classList.toggle('hidden', S.view !== 'map');
     if (S.view === 'map') drawRadar(items);
@@ -184,7 +221,7 @@
 
   chipsRow.onclick = async (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
-    if (b.dataset.cat) { S.cat = b.dataset.cat; return renderBoard(); }
+    if (b.dataset.cat) { S.cat = b.dataset.cat; if (S.cat === 'all') onlyUrgent = false; return renderBoard(); }
     const f = b.dataset.f;
     if (f === 'map') { S.view = S.view === 'map' ? 'list' : 'map'; return renderBoard(); }
     if (f === 'urgent') { onlyUrgent = !onlyUrgent; return renderBoard(); }
@@ -202,7 +239,9 @@
   document.addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-quest]'); if (b) return openQuestSheet(b.dataset.quest);
     if (ev.target.closest('[data-post]')) return openPost();
-    if (ev.target.closest('[data-goboard]')) App.setQsub('board');
+    if (ev.target.closest('[data-goboard]')) { if (ev.target.closest('[data-close]')) { closeSheet(); App.setTab('board'); } App.setQsub('board'); }
+    const rl = ev.target.closest('[data-qreload]');
+    if (rl) { busy(rl, true); boardState = 'loading'; renderBoard(); refresh(['quests']); }
   });
 
   /* ---------- radar (OpenStreetMap via Leaflet, no paid API) ---------- */
@@ -216,7 +255,7 @@
     });
   }
   async function drawRadar(items) {
-    try { await loadLeaflet(); } catch (e) { $('radar').innerHTML = '<div class="empty">โหลดแผนที่ไม่ได้ ใช้มุมมองรายการแทน</div>'; return; }
+    try { await loadLeaflet(); } catch (e) { $('radar').innerHTML = emptyBox('โหลดแผนที่ไม่ได้', 'ใช้มุมมองรายการแทน หรือลองใหม่เมื่อเน็ตกลับมา', false, '🗺'); return; }
     if (!map) {
       map = L.map('radar', { zoomControl: true }).setView(S.myPos ? [S.myPos.lat, S.myPos.lng] : [13.7563, 100.5018], 12);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
@@ -263,6 +302,8 @@
     return `<form id="postForm" class="stack qp" novalidate>
       <label class="f">ชื่องาน · ต้องการให้ช่วยอะไร?<input name="title" required minlength="4" maxlength="120" placeholder="เช่น ส่งเอกสารด่วนไปสีลม" value="${v('title')}" aria-describedby="err-title"></label>
       <span class="qp-err" id="err-title" role="alert"></span>
+      <label class="f">อาชีพที่ต้องการ<select name="cat" aria-describedby="qpCatHint"><option value="general">ทั่วไป (ใครก็รับได้)</option>${occs.map((o) => `<option value="${esc(o.id)}"${d.cat === o.id ? ' selected' : ''}>${esc(o.label)}${o.license_required ? ' · ต้องมีใบอนุญาต' : ''}</option>`).join('')}</select></label>
+      <span class="small muted qp-hint" id="qpCatHint">ทั่วไป = ใครก็รับได้ที่ยืนยันตัวตนแล้ว · เลือกอาชีพแล้วตั้งขั้นต่ำได้ใน "ตั้งค่าเพิ่มเติม"</span>
 
       <div class="stack qp-box">
         <label class="f">ค่าจ้าง (บาท) — คุณจ่ายให้ผู้รับงานเองเมื่องานเสร็จ<input name="wage" type="number" min="1" max="100000" step="1" required inputmode="numeric" placeholder="เช่น 300" value="${v('wage')}" aria-describedby="err-wage qpRate"></label>
@@ -284,20 +325,18 @@
         <span class="qp-err" id="err-where" role="alert"></span>
       </fieldset>
 
-      <details class="qp-more" data-k="adv" ${d.adv ? 'open' : ''}><summary>ตั้งค่าเพิ่มเติม <span class="small muted">รายละเอียด · อาชีพ · เวลา · ด่วน</span></summary>
+      <details class="qp-more" data-k="adv" ${d.adv ? 'open' : ''}><summary>ตั้งค่าเพิ่มเติม <span class="small muted">รายละเอียด · ขั้นต่ำ · เวลา · ด่วน</span></summary>
         <div class="stack" style="margin-top:10px">
           <label class="f">รายละเอียด<textarea name="desc" rows="3" maxlength="2000" placeholder="บอกสิ่งที่ต้องทำ เครื่องมือที่ต้องใช้ จุดนัดพบ">${v('desc')}</textarea></label>
           <div class="form2">
-            <label class="f">อาชีพที่ต้องการ<select name="cat"><option value="general">ทั่วไป (ใครก็รับได้)</option>${occs.map((o) => `<option value="${esc(o.id)}"${d.cat === o.id ? ' selected' : ''}>${esc(o.label)}${o.license_required ? ' · ต้องมีใบอนุญาต' : ''}</option>`).join('')}</select></label>
             <label class="f">ขั้นต่ำของผู้รับ<select name="rank">${RANKS.slice(0, 6).map((r) => `<option value="${r}"${d.rank === r ? ' selected' : ''}>${r} · ${RANK_LABEL[r]}</option>`).join('')}</select></label>
             <label class="f">วิธีจ่ายค่าจ้าง<select name="paym">${Object.entries({ either: 'พร้อมเพย์หรือเงินสด', promptpay: 'โอนพร้อมเพย์', cash: 'เงินสดหน้างาน' }).map(([k, t]) => `<option value="${k}"${d.paym === k ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-            <label class="f">เวลาทำโดยประมาณ (นาที)<input name="est" type="number" min="10" max="10080" step="5" value="${v('est', 60)}" inputmode="numeric"></label>
+            <label class="f">เวลาทำโดยประมาณ (นาที)<input name="est" type="number" min="10" max="10080" step="5" value="${v('est', 60)}" inputmode="numeric" aria-describedby="err-est"><span class="qp-err" id="err-est" role="alert"></span></label>
             <label class="f">ต้องเสร็จภายใน (ไม่บังคับ)<input name="due" type="datetime-local" value="${v('due')}" aria-describedby="err-due"><span class="qp-err" id="err-due" role="alert"></span></label>
-            <label class="f">ด่วน · ภายในกี่นาที (ไม่บังคับ)<input name="urgent" type="number" min="10" max="1440" step="5" inputmode="numeric" placeholder="เช่น 60" value="${v('urgent')}"></label>
+            <label class="f">ด่วน · ภายในกี่นาที (ไม่บังคับ)<input name="urgent" type="number" min="10" max="1440" step="5" inputmode="numeric" placeholder="เช่น 60" value="${v('urgent')}" aria-describedby="err-urgent"><span class="qp-err" id="err-urgent" role="alert"></span></label>
           </div>
           ${stock.length ? `<label class="f">รางวัลเพิ่มเติม: การ์ดสมาคม (ไม่บังคับ — ล็อกจากสต็อกของคุณ 1 ใบ)<select name="rcard"><option value="">ไม่ให้การ์ด</option>${stock.map(([id, n]) => `<option value="${esc(id)}"${d.rcard === id ? ' selected' : ''}>${esc(((S.cards || []).find((x) => x.id === id) || {}).name || id)} (เหลือ ${n})</option>`).join('')}</select></label>` : ''}
           <label class="row small qp-check"><input type="checkbox" name="instant" ${d.instant ? 'checked' : ''}> ⚡ รับงานทันที — คนแรกที่ผ่านเงื่อนไขได้งานเลย (ไม่ต้องเลือกผู้สมัคร)</label>
-          <span class="small muted">ทั่วไป = ขั้น F ใครก็รับได้ที่ยืนยันตัวตนแล้ว</span>
         </div>
       </details>
 
@@ -354,6 +393,8 @@
       }
       if (ev.target.name === 'title' && E.title.value.trim().length >= 4) err('title', '');
       if (ev.target.name === 'wage' && Number(E.wage.value) >= 1) err('wage', '');
+      if (ev.target.name === 'est' && Number(E.est.value) >= 10 && Number(E.est.value) <= 10080) err('est', '');
+      if (ev.target.name === 'urgent' && (!E.urgent.value || (Number(E.urgent.value) >= 10 && Number(E.urgent.value) <= 1440))) err('urgent', '');
       note(); store();
     });
     f.addEventListener('change', (ev) => { if (ev.target.name === 'due') err('due', ''); sync(); note(); store(); });
@@ -392,11 +433,9 @@
       if (!remote && where() === 'link' && !parseMapsLink(E.maps.value)) { pos = null; bad('where', 'อ่านพิกัดจากลิงก์ไม่ได้ — วางลิงก์ Google Maps แบบเต็ม หรือ "ละติจูด, ลองจิจูด"', E.maps); }
       if (E.due.value && !(new Date(E.due.value) > Date.now())) { f.querySelector('details.qp-more').open = true; bad('due', 'กำหนดส่งต้องเป็นเวลาในอนาคต', E.due); } else err('due', '');
       const est = Number(E.est.value || 60), urg = E.urgent.value ? Number(E.urgent.value) : null;
-      if (!(est >= 10 && est <= 10080) || (urg != null && !(urg >= 10 && urg <= 1440))) {
-        f.querySelector('details.qp-more').open = true;
-        if (!first) first = !(est >= 10 && est <= 10080) ? E.est : E.urgent;
-        toast(!(est >= 10 && est <= 10080) ? 'เวลาทำต้องอยู่ระหว่าง 10 นาทีถึง 7 วัน' : 'ช่วงเวลาด่วนต้องอยู่ระหว่าง 10 นาทีถึง 24 ชม.', true);
-      }
+      // shown under the field itself (a toast could sit on top of the form)
+      if (!(est >= 10 && est <= 10080)) { f.querySelector('details.qp-more').open = true; bad('est', 'เวลาทำต้องอยู่ระหว่าง 10 นาทีถึง 7 วัน (10–10,080 นาที)', E.est); } else err('est', '');
+      if (urg != null && !(urg >= 10 && urg <= 1440)) { f.querySelector('details.qp-more').open = true; bad('urgent', 'ช่วงเวลาด่วนต้องอยู่ระหว่าง 10 นาทีถึง 24 ชม. (10–1,440 นาที)', E.urgent); } else err('urgent', '');
       if (first) { first.focus(); first.scrollIntoView && first.scrollIntoView({ block: 'center' }); return; }
       const fe = fee();
       const ok = await ask({ title: 'โพสต์เควสต์นี้?', body: `"${title}"\nค่าจ้าง ${baht(wage)} (จ่ายผู้รับงานเองเมื่อเสร็จ)\nค่าลงประกาศไม่คืนถ้ายกเลิกภายหลัง`, cost: { gold: fe }, ok: 'โพสต์เลย' });
@@ -497,30 +536,47 @@
     const mins = urgentLeft(q);
     const parts = [stepper(D, F)];
 
+    // Key facts first (reward · where · when); everything else sits in "รายละเอียดเควสต์" below.
+    const far = (pt) => S.myPos ? distanceKm(S.myPos, pt) : null;
+    let where;
+    if (q.remote) where = '<dd>💻 ออนไลน์ — ไม่ต้องไปหน้างาน</dd>';
+    else if (D.loc) {
+      const d = far(D.loc);
+      where = `<dd>${D.loc.address ? esc(D.loc.address) : 'ปักหมุดไว้แล้ว'}${d != null ? ` <span class="qs-sub">· ห่าง ${d.toFixed(1)} กม.</span>` : ''}
+        <span class="row qs-2 qs-nav"><a class="btn action" href="${navUrl(D.loc.lat, D.loc.lng)}" target="_blank" rel="noopener">นำทาง</a>
+        <a class="btn sec" href="${mapsUrl(D.loc.lat, D.loc.lng)}" target="_blank" rel="noopener">ดูหมุด</a></span></dd>`;
+    } else if (q.approx_lat != null) {
+      const d = far({ lat: +q.approx_lat, lng: +q.approx_lng });
+      where = `<dd>ย่านโดยประมาณ${d != null ? ` · ห่าง ~${d.toFixed(1)} กม.` : ''} <span class="qs-sub">ตำแหน่งจริงเปิดให้เมื่อได้งาน</span></dd>`;
+    } else where = '<dd>ไม่ระบุ</dd>';
     parts.push(`<div class="card stack qs-info">
       <div class="row">${mins > 0 ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span><span class="rank">ขั้น ${esc(q.rank)}</span>
         ${q.instant && q.status === 'open' ? '<span class="tag qb-instant">⚡ รับได้ทันที</span>' : ''}
         <span class="qb-st st-${q.dispute_open ? 'dispute' : q.status}" style="margin-left:auto">${esc(q.dispute_open ? 'มีข้อพิพาท' : QSTATUS[q.status])}</span></div>
       <div class="qs-reward">${coin(q)}<b class="gold">${q.family_id ? num(q.reward_gold) : num(q.wage_baht)}</b><span class="qb-unit">${q.family_id ? 'Gold' : 'บาท'}</span><span class="qb-exp">+${num(q.reward_exp)} EXP</span></div>
-      ${q.description ? `<p style="margin:0;white-space:pre-line">${esc(q.description)}</p>` : ''}
-      <dl class="kv">
-        <div><dt>เวลาโดยประมาณ</dt><dd>${hours(q.est_minutes)}</dd></div>
-        <div><dt>ส่งภายใน</dt><dd>${q.due_at ? when(q.due_at) : 'ไม่กำหนด'}</dd></div>
-        <div><dt>ผู้โพสต์</dt><dd>${esc(nameOf(q.poster))} <span class="small muted">${rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count)}</span></dd></div>
-        <div><dt>ผู้รับงาน</dt><dd>${q.worker ? esc(nameOf(q.worker)) : q.instant ? 'คนแรกที่กดรับ' : q.applicant_count + ' คนสมัคร'}</dd></div>
+      <dl class="qs-facts">
+        <div><dt>📍 ที่ไหน</dt>${where}</div>
+        <div><dt>📅 เมื่อไร</dt><dd>${q.due_at ? 'ส่งภายใน ' + when(q.due_at) : 'ไม่กำหนดวันส่ง'} <span class="qs-sub">· ใช้เวลา ~${hours(q.est_minutes)}</span></dd></div>
       </dl>
-      ${q.family_id ? '' : `<span class="small muted">จ่ายค่าจ้างโดยตรง: ${PAYM[q.pay_method] || ''} · แอปไม่ถือเงินค่าจ้าง</span>`}
     </div>`);
 
-    // Location: approximate area for everyone, exact pin for the parties.
-    if (q.remote) parts.push('<div class="card small">💻 งานออนไลน์ — ไม่ต้องไปหน้างาน (เริ่มทำงานเพื่อจับเวลา)</div>');
-    else if (D.loc) parts.push(`<div class="card stack"><b>📍 ตำแหน่งหน้างาน</b>${D.loc.address ? `<span>${esc(D.loc.address)}</span>` : ''}
-      <span class="small muted">${D.loc.lat.toFixed(5)}, ${D.loc.lng.toFixed(5)}${S.myPos ? ' · ห่างจากคุณ ' + distanceKm(S.myPos, D.loc).toFixed(1) + ' กม.' : ''}</span>
-      <div class="row qs-2"><a class="btn action" href="${navUrl(D.loc.lat, D.loc.lng)}" target="_blank" rel="noopener">นำทาง</a>
-      <a class="btn sec" href="${mapsUrl(D.loc.lat, D.loc.lng)}" target="_blank" rel="noopener">ดูหมุด</a></div></div>`);
-    else if (q.approx_lat != null) parts.push(`<div class="card stack"><b>📍 ย่านโดยประมาณ</b><span class="small muted">ตำแหน่งจริงเปิดให้เมื่อคุณได้รับงาน${S.myPos ? ' · ห่างประมาณ ' + distanceKm(S.myPos, { lat: +q.approx_lat, lng: +q.approx_lng }).toFixed(1) + ' กม.' : ''}</span>
-      <a class="btn sec" href="${mapsUrl(q.approx_lat, q.approx_lng)}" target="_blank" rel="noopener" style="align-self:flex-start">ดูย่านบน Google Maps</a></div>`);
+    // The rest of the quest info, folded (open by default for someone deciding whether to apply).
+    const peek = !isPoster && !isWorker && q.status === 'open' && !!q.description;
+    parts.push(`<details class="card qs-more qs-detail" data-k="info"${peek ? ' open' : ''}><summary>รายละเอียดเควสต์ <span class="small muted">${q.description ? 'งานที่ต้องทำ · ' : ''}ผู้โพสต์ · การจ่ายเงิน</span></summary>
+      <div class="stack" style="margin-top:6px">
+        ${q.description ? `<p class="qs-desc">${esc(q.description)}</p>` : ''}
+        <dl class="kv">
+          <div><dt>ผู้โพสต์</dt><dd>${esc(nameOf(q.poster))} <span class="small muted">${rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count)}</span></dd></div>
+          <div><dt>ผู้รับงาน</dt><dd>${q.worker ? esc(nameOf(q.worker)) : q.instant ? 'คนแรกที่กดรับ' : q.applicant_count + ' คนสมัคร'}</dd></div>
+          <div><dt>เวลาโดยประมาณ</dt><dd>${hours(q.est_minutes)}</dd></div>
+          <div><dt>ส่งภายใน</dt><dd>${q.due_at ? when(q.due_at) : 'ไม่กำหนด'}</dd></div>
+        </dl>
+        ${D.loc ? `<span class="qs-fine">พิกัด ${D.loc.lat.toFixed(5)}, ${D.loc.lng.toFixed(5)}</span>` : ''}
+        ${!q.remote && !D.loc && q.approx_lat != null ? `<a class="btn sec" href="${mapsUrl(q.approx_lat, q.approx_lng)}" target="_blank" rel="noopener" style="align-self:flex-start">ดูย่านบน Google Maps</a>` : ''}
+        ${q.family_id ? '' : `<span class="qs-fine">จ่ายค่าจ้างโดยตรง: ${PAYM[q.pay_method] || ''} · แอปไม่ถือเงินค่าจ้าง</span>`}
+      </div>
+    </details>`);
 
     // Visitor or applicant.
     if (!isPoster && !isWorker && q.status === 'open') {
@@ -567,18 +623,18 @@
     if (P && P.status && P.status !== 'none' && (isPoster || isWorker)) {
       const amt = Number(P.amount || 0), canQR = isPoster && P.promptpay && q.pay_method !== 'cash';
       const late = q.completed_at && Date.now() - new Date(q.completed_at) > 864e5;
-      parts.push(`<div class="card stack" style="border:2px solid ${P.status === 'received' ? 'var(--teal-600)' : 'var(--gold-500)'}">
+      parts.push(`<div class="card stack qs-pay" style="border:2px solid ${P.status === 'received' ? 'var(--teal-600)' : 'var(--gold-500)'}">
         <div class="row between"><b>ค่าจ้าง ${baht(amt)}</b><span class="small" style="font-weight:600">${PSTATUS[P.status] || ''}</span></div>
         ${isPoster && ['due', 'unpaid_reported'].includes(P.status) ? `
           ${canQR ? `<div class="stack" style="align-items:center;text-align:center"><div class="qr">${App.qrSvg(App.promptpayPayload(P.promptpay, amt))}</div>
-            <span class="small">สแกนด้วยแอปธนาคาร · พร้อมเพย์ ${esc(P.promptpay.replace(/(\d{3})\d+(\d{3})/, '$1•••$2'))}${P.name_hint ? ' · ชื่อบัญชีควรเป็น <b>' + esc(P.name_hint) + '</b>' : ''}</span></div>`
+            <span class="qs-fine">สแกนด้วยแอปธนาคาร · พร้อมเพย์ ${esc(P.promptpay.replace(/(\d{3})\d+(\d{3})/, '$1•••$2'))}${P.name_hint ? ' · ชื่อบัญชีควรเป็น <b>' + esc(P.name_hint) + '</b>' : ''}</span></div>`
             : `<span class="small">${q.pay_method === 'cash' ? 'จ่ายเงินสดให้ผู้รับงานโดยตรง' : 'ผู้รับงานยังไม่ได้ตั้งพร้อมเพย์ — จ่ายเงินสด หรือขอเลขในแชต'}</span>`}
-          <span class="small muted">แอปไม่ได้รับหรือถือเงินค่าจ้าง ถ้าไม่จ่าย ผู้รับงานแจ้งทีมงานได้ และคุณจะโพสต์งานใหม่ไม่ได้</span>` : ''}
+          <span class="qs-fine">แอปไม่ได้รับหรือถือเงินค่าจ้าง ถ้าไม่จ่าย ผู้รับงานแจ้งทีมงานได้ และคุณจะโพสต์งานใหม่ไม่ได้</span>` : ''}
         ${isWorker && PAY_OPEN.includes(P.status) ? `
           <span class="small">${P.status === 'paid' ? 'ผู้จ้างแจ้งว่าจ่ายแล้ว ตรวจยอดในบัญชีหรือเงินสดแล้วกดยืนยันด้านล่าง' : 'รอผู้จ้างจ่ายให้คุณโดยตรง'}</span>
           ${P.status !== 'unpaid_reported' ? `<button class="btn sec" type="button" data-a="unpaid" ${late ? '' : 'disabled'}>ยังไม่ได้รับเงิน</button>` : ''}
-          ${!late && P.status !== 'unpaid_reported' ? '<span class="small muted">แจ้งว่ายังไม่ได้รับได้หลังงานเสร็จ 24 ชม.</span>' : ''}` : ''}
-        ${P.status === 'received' ? `<span class="small muted">ยืนยันรับเงินเมื่อ ${when(P.received_at)}</span>` : ''}
+          ${!late && P.status !== 'unpaid_reported' ? '<span class="qs-fine">แจ้งว่ายังไม่ได้รับได้หลังงานเสร็จ 24 ชม.</span>' : ''}` : ''}
+        ${P.status === 'received' ? `<span class="qs-fine">ยืนยันรับเงินเมื่อ ${when(P.received_at)}</span>` : ''}
       </div>`);
     }
 
@@ -649,7 +705,8 @@
       if (k) vals[k] = el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value;
     });
     const a = document.activeElement, fk = a && root.contains(a) && a.form && a.name ? a.form.dataset.form + ':' + a.name : null;
-    return { vals, open: [...root.querySelectorAll('details[data-k]')].filter((d) => d.open).map((d) => d.dataset.k), fk, files: [...root.querySelectorAll('input[type=file]')].some((x) => x.files && x.files.length) };
+    const det = [...root.querySelectorAll('details[data-k]')];
+    return { vals, open: det.filter((d) => d.open).map((d) => d.dataset.k), seen: det.map((d) => d.dataset.k), fk, files: [...root.querySelectorAll('input[type=file]')].some((x) => x.files && x.files.length) };
   }
   function restoreState(root, st) {
     root.querySelectorAll('form[data-form] [name]').forEach((el) => {
@@ -658,7 +715,8 @@
       if (el.type === 'checkbox' || el.type === 'radio') el.checked = st.vals[k]; else el.value = st.vals[k];
       if (k === st.fk) { try { el.focus({ preventScroll: true }); } catch (_) { /* ignore */ } }
     });
-    st.open.forEach((k) => { const d = root.querySelector(`details[data-k="${k}"]`); if (d) d.open = true; });
+    // keep each fold the way the player left it (also one they closed that starts open)
+    root.querySelectorAll('details[data-k]').forEach((d) => { if (st.seen.includes(d.dataset.k)) d.open = st.open.includes(d.dataset.k); });
   }
 
   async function refreshQuestSheet() {
@@ -669,11 +727,11 @@
       if (S.openQuest !== id) return;
       if (current && current.q && current.q.id === id) return toast(App.errText(e), true); // keep showing what we have
       $('sheetTitle').textContent = 'โหลดเควสต์ไม่ได้';
-      $('sheetBody').innerHTML = `<div class="empty stack"><b>${esc(App.errText(e))}</b><button class="btn primary" type="button" data-qretry>ลองอีกครั้ง</button></div>`;
+      $('sheetBody').innerHTML = emptyBox(esc(App.errText(e)), 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, '⚠️', '<button class="btn primary" type="button" data-qretry>ลองอีกครั้ง</button>');
       lastHtml = ''; return;
     }
     if (S.openQuest !== id) return;
-    if (!D.q) { current = null; lastHtml = ''; $('sheetTitle').textContent = 'ไม่พบเควสต์'; $('sheetBody').innerHTML = '<div class="empty">เควสต์นี้ถูกปิดหรือคุณไม่มีสิทธิ์ดู</div>'; return; }
+    if (!D.q) { current = null; lastHtml = ''; $('sheetTitle').textContent = 'ไม่พบเควสต์'; $('sheetBody').innerHTML = emptyBox('เควสต์นี้ถูกปิดหรือคุณไม่มีสิทธิ์ดู', 'อาจถูกยกเลิก หรือมีคนรับไปแล้ว', false, '🔍', '<button class="btn sec" type="button" data-goboard data-close>กลับไปกระดาน</button>'); return; }
     current = D;
     const html = detailHtml(D);
     $('sheetTitle').textContent = D.q.title;

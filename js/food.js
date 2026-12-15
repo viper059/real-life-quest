@@ -40,6 +40,11 @@
 
   const dur = (m) => (m >= 60 ? Math.round(m / 6) / 10 + ' ชม.' : m + ' นาที');
   const effect = (f) => `${f.buff_kind === 'gold' ? '🪙' : '✨'} ${KIND[f.buff_kind]} +${f.buff_pct}% นาน ${dur(f.buff_min)}`;
+  // short form for the 2-column shop cards (full text stays in the buy confirm)
+  const durS = (m) => (m >= 60 ? Math.round(m / 6) / 10 + 'ชม.' : m + 'น.');
+  const effectS = (f) => `${f.buff_kind === 'gold' ? '🪙' : '✨'} +${f.buff_pct}% ${f.buff_kind === 'gold' ? 'Gold' : 'EXP'} · ${durS(f.buff_min)}`;
+  const minsLeft = (ft) => Math.max(1, Math.ceil(((satNow(ft) - (ft.eat_below || 70)) / (ft.decay || 12)) * 60));
+  const shortWait = (m) => (m >= 60 ? `${Math.floor(m / 60)}ชม.${m % 60 ? ' ' + (m % 60) + 'น.' : ''}` : `${m}น.`);
   const PANTRY_MAX = 10;
 
   App.foodView = function () {
@@ -59,23 +64,24 @@
           <span class="small" style="color:var(--on-wood-muted)">${stuffed && !capped ? `ยังอิ่มอยู่ — รออีกประมาณ ${hungryIn(ft)} จะกินได้อีก` : `กินได้เมื่อความอิ่มไม่เกิน ${ft.eat_below || 70} · ความอิ่มลดลงเรื่อย ๆ ตามเวลา`}</span></div>
         <span class="fchip ${capped ? 'muted-chip' : 'gold-chip'}">🍽 กินวันนี้ ${ft.eaten} / ${ft.max} มื้อ${capped ? ' · ครบแล้ว' : ''}</span>
       </div>
-      ${mine.length ? `<div class="card stack"><b>🧺 ของกินที่ฉันมี</b>
-        <div class="food-grid">${mine.map((f) => `<div class="food-card own">
-          <div class="food-emoji" aria-hidden="true">${f.emoji}</div><b>${esc(f.name)}</b><span class="df-qty">มี ${S.pantry[f.id]} จาน</span>
-          <span class="fchip buff-chip">${effect(f)}</span>
-          <button class="btn ${full ? 'sec' : 'action'}" data-food-eat="${f.id}" ${full ? 'disabled' : ''}>${full ? (capped ? 'ครบมื้อแล้ว' : 'ยังอิ่ม') : '😋 กินเลย'}</button></div>`).join('')}</div>
-        ${eatWhy ? `<span class="df-why">${esc(eatWhy)}</span>` : ''}</div>` : `<div class="df-tip small">🧺 ซื้อแล้วของกินจะเก็บไว้ใน “ของกินที่ฉันมี” — กดกินตอนไหนก็ได้เมื่อหิว</div>`}
-      <div class="row scroll-x">${CAT.map(([k, v]) => `<button class="pill" data-food-cat="${k}" aria-pressed="${cat === k}">${v}</button>`).join('')}</div>
-      <div class="food-grid">${foods.map((f) => {
+      ${mine.length ? `<div class="card stack df-pantry" style="gap:8px">
+        <div class="row between" style="gap:8px"><b>🧺 ของกินที่ฉันมี</b></div>
+        ${full ? `<div class="df-plate" role="status"><span class="df-plate-ico" aria-hidden="true">🍽️</span><span>${capped ? `ครบ ${ft.max} มื้อวันนี้แล้ว · พรุ่งนี้กินได้อีก` : `ยังอิ่มอยู่ · กินได้อีกใน <b data-df-wait>${shortWait(minsLeft(ft))}</b>`}</span></div>` : ''}
+        <div class="df-strip g-fade" role="list">${mine.map((f) => `<div class="df-own" role="listitem" title="${esc(f.name)} · ${esc(effect(f))}">
+          <span class="df-own-emo" aria-hidden="true">${f.emoji}</span><span class="df-own-n">×${S.pantry[f.id]}</span><span class="df-own-name">${esc(f.name)}</span>
+          ${full ? `<span class="df-own-wait" role="img" aria-label="${esc(f.name)} — ${esc(eatWhy)}"><span aria-hidden="true">${capped ? '✓' : '⏳'}</span></span>`
+            : `<button class="btn action df-eat" data-food-eat="${f.id}" aria-label="กิน ${esc(f.name)} (มี ${S.pantry[f.id]} จาน) ได้ ${esc(effect(f))}">กิน</button>`}</div>`).join('')}</div>
+        </div>` : `<div class="df-tip small">🧺 ซื้อแล้วของกินจะเก็บไว้ใน “ของกินที่ฉันมี” — กดกินตอนไหนก็ได้เมื่อหิว</div>`}
+      <div class="df-cats g-fade" role="group" aria-label="หมวดอาหาร">${CAT.map(([k, v]) => `<button class="pill" data-food-cat="${k}" aria-pressed="${cat === k}">${v}</button>`).join('')}</div>
+      <div class="food-grid df-shop">${foods.map((f) => {
         const have = (S.pantry && S.pantry[f.id]) || 0, short = f.price - gold;
-        const why = short > 0 ? `Gold ไม่พอ · ขาดอีก ${num(short)} G` : have >= PANTRY_MAX ? `ตู้เต็มแล้ว (${PANTRY_MAX} จาน) กินก่อนค่อยซื้อ` : '';
+        const why = short > 0 ? `ขาดอีก ${num(short)} G` : have >= PANTRY_MAX ? `ตู้เต็ม (${PANTRY_MAX}) กินก่อน` : '';
         return `<div class="food-card">
           <div class="food-emoji" aria-hidden="true">${f.emoji}</div>
           <b>${esc(f.name)}</b>
-          ${f.description ? `<span class="small muted">${esc(f.description)}</span>` : ''}
-          <span class="fchip buff-chip">${effect(f)}</span>
-          <span class="small" style="color:var(--ink-soft)">🍚 อิ่ม +${f.fill}${have ? ` · มีแล้ว ${have}` : ''}</span>
-          <button class="btn ${why ? 'sec' : 'primary'}" data-food-buy="${f.id}" ${why ? 'disabled' : ''} aria-label="ซื้อ ${esc(f.name)} ราคา ${num(f.price)} Gold">🪙 ${num(f.price)} G · ซื้อ</button>
+          <span class="df-buff">${effectS(f)}</span>
+          <span class="small" style="color:var(--ink-soft)">🍚 อิ่ม +${f.fill}${have ? ` · มี ${have}` : ''}</span>
+          <button class="btn ${why ? 'sec' : 'primary'}" data-food-buy="${f.id}" ${why ? 'disabled' : ''} aria-label="ซื้อ ${esc(f.name)} ราคา ${num(f.price)} Gold${why ? ' — ' + why : ''}">🪙 ${num(f.price)} G</button>
           ${why ? `<span class="df-why">${why}</span>` : ''}
         </div>`; }).join('') || '<div class="empty">ยังไม่มีเมนูในหมวดนี้</div>'}</div>
       <p class="small muted" style="margin:0">กินซ้ำชนิดเดียวกันต่อเวลาบัฟได้ (ไม่เกิน 12 ชม.) · บัฟแรงสุดเท่านั้นที่มีผล ไม่ซ้อนกันเกินแรงสุด</p>
@@ -87,6 +93,29 @@
     if (b) { b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true'); }
     try { return await fn(); } finally { if (b && b.isConnected) { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); } }
   }
+
+  /* ---------- edge fade on horizontal chip rows + live "eat again in" countdown (P2 Builder G) ---------- */
+  function fade(el) {
+    const max = el.scrollWidth - el.clientWidth, x = el.scrollLeft;
+    el.dataset.fade = max <= 2 ? '' : (x > 2 ? 'l' : '') + (x < max - 2 ? 'r' : '');
+  }
+  const fadeAll = () => document.querySelectorAll('.g-fade').forEach(fade);
+  document.addEventListener('scroll', (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains('g-fade')) fade(t); }, true);
+  window.addEventListener('resize', fadeAll);
+  let fq = 0;
+  const kick = () => { if (fq) return; fq = requestAnimationFrame(() => {
+    fq = 0; fadeAll();
+    const sel = document.querySelector('.df-cats [aria-pressed="true"]'), row = sel && sel.parentElement;
+    if (row && (sel.offsetLeft < row.scrollLeft || sel.offsetLeft + sel.offsetWidth > row.scrollLeft + row.clientWidth)) { row.scrollLeft = sel.offsetLeft - 24; fade(row); }
+  }); };
+  ['qsub-plan', 'view-wallet'].forEach((id) => { const el = $(id); if (el && window.MutationObserver) new MutationObserver(kick).observe(el, { childList: true, subtree: true }); });
+  App.edgeFade = fadeAll;
+  setInterval(() => {
+    const w = document.querySelectorAll('[data-df-wait]'); if (!w.length || !S.foodToday) return;
+    const ft = S.foodToday;
+    if (satNow(ft) <= (ft.eat_below || 70)) { if (App.renderPlan) App.renderPlan(); return; }
+    w.forEach((e) => { e.textContent = shortWait(minsLeft(ft)); });
+  }, 30000);
 
   $('qsub-plan').addEventListener('click', async (ev) => {
     const c = ev.target.closest('[data-food-cat]'); if (c) { S.foodCat = c.dataset.foodCat; return App.renderPlan && App.renderPlan(); }

@@ -186,12 +186,13 @@
     return { k: 'board', label: 'ไปหาเควสต์', hint: 'ทำเควสต์เก็บ EXP เพื่อเลเวลอัป', cls: 'action' };
   }
 
+  // the radar repeats the list as a picture: folded on phones (<400px), open on wider screens, and the player's choice sticks
+  const radarOpen = () => (S.charRadar != null ? S.charRadar : !!(window.matchMedia && matchMedia('(min-width:400px)').matches));
   function statsPanel(p, b, pts) {
     const dr = S.statDraft || {}, used = Object.values(dr).reduce((a, v) => a + v, 0), left = pts - used, open = S.statInfo;
     return `<div class="card stack" id="statPanel">
       <div class="row between"><h2 style="font-size:17px">ค่าสถานะ</h2>
         <span class="pts-chip${pts ? ' on' : ''}">แต้มเหลือ <b>${left}</b></span></div>
-      <div class="row" style="justify-content:center">${radarSvg(STATS.map(([k]) => p[k] + (b[k] || 0) + (dr[k] || 0)))}</div>
       <p class="small muted" style="margin:0">แตะชื่อค่าสถานะเพื่อดูว่าช่วยอะไร</p>
       <ul class="stat-list">${STATS.map(([k, Lb, Th]) => `<li class="stat-row${open === k ? ' open' : ''}">
         <button type="button" class="stat-name" data-statinfo="${k}" aria-expanded="${open === k}" aria-controls="sh-${k}"><b>${Lb}</b><span>${Th}</span><span class="stat-q" aria-hidden="true">?</span></button>
@@ -199,7 +200,9 @@
         ${pts ? `<span class="stat-step"><button type="button" class="step" data-statdec="${k}" aria-label="ลด ${Th}" ${dr[k] ? '' : 'disabled'}>−</button><button type="button" class="step plus" data-statinc="${k}" aria-label="เพิ่ม ${Th}" ${left > 0 ? '' : 'disabled'}>+</button></span>` : ''}
         <p class="stat-help small" id="sh-${k}" ${open === k ? '' : 'hidden'}>${STAT_HELP[k]}</p></li>`).join('')}</ul>
       ${pts ? `<div class="row" style="gap:8px"><button type="button" class="btn primary grow" data-statsave="1" ${used ? '' : 'disabled'}>${used ? `ยืนยันแจก ${used} แต้ม` : 'กด + เพื่อเลือกค่าสถานะ'}</button>${used ? '<button type="button" class="btn sec" data-statreset="1">ล้าง</button>' : ''}</div>` : ''}
-      <span class="small muted">ได้ 3 แต้มทุกเลเวลอัป · ตัวเลขสีเขียวคือโบนัสจากการ์ดในเด็ค</span></div>`;
+      <span class="small muted">ได้ 3 แต้มทุกเลเวลอัป · ตัวเลขสีเขียวคือโบนัสจากการ์ดในเด็ค</span>
+      <details class="f-radar" id="statRadar"${radarOpen() ? ' open' : ''}><summary class="sum-row small">ดูกราฟค่าสถานะ</summary>
+        <div class="row" style="justify-content:center">${radarSvg(STATS.map(([k]) => p[k] + (b[k] || 0) + (dr[k] || 0)))}</div></details></div>`;
   }
 
   function profilePanel(p, kyc) {
@@ -214,7 +217,8 @@
         ${p.no_show_count ? `<span class="small" style="color:var(--danger-ink)">ไม่มาทำงานตามนัด ${p.no_show_count} ครั้ง</span>` : ''}</div>
       <form class="card stack" id="nameForm"><label class="f">ชื่อที่แสดง<input id="nameInput" maxlength="40" value="${esc(p.display_name || '')}" placeholder="${esc(p.username)}"></label><button class="btn sec" type="submit">บันทึกชื่อ</button></form>
       <form class="card stack" id="birthdateForm"><label class="f">วันเกิด<input id="birthdateInput" type="date" max="${new Date().toISOString().slice(0, 10)}" value="${esc((S.priv && S.priv.birthdate) || '')}"></label>
-        <span class="small muted">สมาชิกกิลด์เห็นแค่วันและเดือน (ไม่โชว์ปีเกิด) เพื่อฉลองกัน</span><button class="btn sec" type="submit">บันทึกวันเกิด</button></form>`;
+        <span class="small muted">สมาชิกกิลด์เห็นแค่วันและเดือน (ไม่โชว์ปีเกิด) เพื่อฉลองกัน</span><button class="btn sec" type="submit">บันทึกวันเกิด</button></form>
+      <div class="f-signout"><button type="button" class="f-link" data-signout="1">ออกจากระบบ</button></div>`;
   }
 
   function renderChar() {
@@ -231,18 +235,20 @@
       : `<div class="section">${statsPanel(p, b, pts)}</div>`;
     keepState($('view-char'), () => {
       $('view-char').innerHTML = `
-      <div class="section"><div class="card wood char-hero" style="${p.frame ? `border-color:${esc(p.frame)}` : ''}">
+      <div class="seg ch-tabs" role="tablist" aria-label="ส่วนของตัวละคร">${CSUBS.map(([k, v]) => `<button type="button" role="tab" data-csub="${k}" aria-selected="${sub === k}" aria-pressed="${sub === k}">${v}${k === 'stats' && pts ? ` <span class="dot" aria-label="มีแต้มเหลือ">${pts}</span>` : ''}</button>`).join('')}</div>
+      <div class="section"><div class="card wood char-hero f-hero" style="${p.frame ? `border-color:${esc(p.frame)}` : ''}">
         <div id="avatarSlot" class="ch-portrait"></div>
-        <div class="ch-id"><div class="lv ch-lv" aria-label="เลเวล ${L.lv}"><small>Lv</small>${L.lv}</div>
-          <div style="flex:1;min-width:0"><h1 class="ch-name">${esc(p.display_name || p.username)}</h1>
-            <span class="small" style="color:var(--on-wood-muted)">@${esc(p.username)}${p.title ? ' · ' + esc(p.title) : ''}</span></div></div>
-        <div class="ch-exp"><div class="row between small" style="color:var(--on-wood-muted)"><span>EXP ${num(L.cur)} / ${num(L.need)}</span><span>อีก ${num(toNext)} ถึง Lv.${L.lv + 1}</span></div>
-          <div class="bar dark ch-bar" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuenow="${L.pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${L.pct}%;background:var(--exp)"></div></div></div>
-        <div class="ch-keys" aria-label="ค่าสถานะหลัก">${STATS.map(([k, Lb, Th]) => `<button type="button" class="ch-key" data-statjump="${k}" aria-label="${Th} ${p[k] + (b[k] || 0)} — แตะเพื่อดูคำอธิบาย"><small>${Lb}</small><b>${p[k] + (b[k] || 0)}</b></button>`).join('')}</div>
+        <div class="f-side">
+          <div class="ch-id"><div class="lv ch-lv" aria-label="เลเวล ${L.lv}"><small>Lv</small>${L.lv}</div>
+            <div style="flex:1;min-width:0"><h1 class="ch-name">${esc(p.display_name || p.username)}</h1>
+              <span class="small f-handle">@${esc(p.username)}${p.title ? ' · ' + esc(p.title) : ''}</span></div></div>
+          <div class="ch-exp"><span class="small f-exp">EXP <span class="num">${num(L.cur)} / ${num(L.need)}</span></span>
+            <div class="bar dark ch-bar" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuenow="${L.pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${L.pct}%;background:var(--exp)"></div></div>
+            <span class="small f-exp">อีก <span class="num">${num(toNext)}</span> ถึง Lv.${L.lv + 1}</span></div>
+        </div>
         <div class="ch-next"><span class="small">${nx.hint}</span>
           <button type="button" class="btn ${nx.cls || 'primary'} ch-cta" data-next="${nx.k}">${nx.label}</button></div>
       </div></div>
-      <div class="seg ch-tabs" role="tablist" aria-label="ส่วนของตัวละคร">${CSUBS.map(([k, v]) => `<button type="button" role="tab" data-csub="${k}" aria-selected="${sub === k}" aria-pressed="${sub === k}">${v}${k === 'stats' && pts ? ` <span class="dot" aria-label="มีแต้มเหลือ">${pts}</span>` : ''}</button>`).join('')}</div>
       <div class="ch-body">${body}</div>`;
     });
     mountAvatar();
@@ -372,16 +378,22 @@
   const DSLOTS = [['main', 'main_card', 'การ์ดหลัก'], ['s1', 'support1', 'เสริม 1'], ['s2', 'support2', 'เสริม 2'], ['s3', 'support3', 'เสริม 3']];
   const bonusText = (c) => `EXP +${c.exp_bonus_pct}% ${c.category === 'general' ? 'ทุกเควสต์' : 'เควสต์' + ((CATS[c.category] || {}).label || '')}`;
   const statsText = (c) => statLine(c) || 'ไม่มีค่าสถานะเพิ่ม';
+  // shop panel: guild cards you can buy with Gold, then the association stock (only for licensed controllers)
   function renderAssoc() {
     const el = $('assocPanel'); if (!el) return;
     const mine = (S.cards || []).filter((c) => c.source === 'association' && (S.myLicenses || new Set()).has(c.assoc_occupation));
-    if (!mine.length) { el.innerHTML = ''; return; }
+    const shop = (S.cards || []).filter((c) => c.source === 'shop' && !S.myCards.has(c.id) && (c.shop_price || price(c.rarity)));
+    if (!mine.length && !shop.length) { el.innerHTML = ''; return; }
     const gold = Number(S.wallet ? S.wallet.gold : 0), stock = S.assocStock || {};
-    el.innerHTML = `<details class="card wood stack" data-k="assoc"><summary class="sum-row"><b style="font-family:var(--font-display);font-size:17px">🏛️ คลังการ์ดสมาคม</b><span class="small" style="color:var(--on-wood-muted)">สำหรับคนควบคุม</span></summary>
+    keepState(el, () => { el.innerHTML = `${shop.length ? `<div class="card stack f-shop">
+      <h2 class="sub-title">การ์ดกิลด์ · ซื้อด้วย Gold</h2>
+      ${shop.map((c) => { const pr = c.shop_price || price(c.rarity); return `<div class="f-shop-row ${rar(c.rarity).cls}"><span class="f-shop-main"><span class="row" style="gap:6px"><b>${esc(c.name)}</b>${rarChip(c.rarity)}</span><span class="small muted">${bonusText(c)}${statLine(c) ? ' · ' + esc(statLine(c)) : ''}</span></span>
+        <button type="button" class="btn sec" data-cardbuy="${esc(c.id)}" ${gold >= pr ? '' : 'disabled'}>${gold >= pr ? `ซื้อ <span class="num">${num(pr)}</span> G` : `ต้องมี <span class="num">${num(pr)}</span> G`}</button></div>`; }).join('')}
+    </div>` : ''}${mine.length ? `<details class="card wood stack" data-k="assoc"><summary class="sum-row"><b style="font-family:var(--font-display);font-size:17px">🏛️ คลังการ์ดสมาคม</b><span class="small" style="color:var(--on-wood-muted)">สำหรับคนควบคุม</span></summary>
       <span class="small" style="color:var(--on-wood-muted)">ซื้อการ์ดด้วย Gold แล้วตั้งเป็นรางวัลตอนโพสต์เควสต์ ผู้ทำสำเร็จได้การ์ด ถ้ายกเลิกเควสต์การ์ดคืนสต็อก</span>
       ${mine.map((c) => { const pr = c.shop_price || price(c.rarity); return `<div class="row between" style="gap:8px;flex-wrap:wrap"><span><b>${esc(c.name)}</b> ${rarChip(c.rarity)} <span class="small" style="color:var(--on-wood-muted)">EXP +${c.exp_bonus_pct}% · ในสต็อก ${num(stock[c.id] || 0)}</span></span>
         <button type="button" class="btn sec" data-assocbuy="${esc(c.id)}" ${pr && gold >= pr ? '' : 'disabled'}>ซื้อ ${pr ? num(pr) + ' G' : '—'}</button></div>`; }).join('')}
-    </details>`;
+    </details>` : ''}`; });
   }
   function packState() {
     const P = S.pack; if (!P) return null;
@@ -396,15 +408,14 @@
     const { P, cry, left, can, pct } = st;
     const why = left <= 0 ? 'วันนี้จั่วครบแล้ว — มาใหม่พรุ่งนี้' : cry < P.price ? `Crystal ไม่พอ — มี ${num(cry)} C ต้องใช้ ${num(P.price)} C` : '';
     const best = Object.keys(pct).map(Number).sort((a, b) => b - a)[0];
-    keepState(el, () => { el.innerHTML = `<div class="card wood stack pack">
-      <div class="pack-top"><div class="pack-art" aria-hidden="true"><span>🎴</span></div>
-        <div style="flex:1;min-width:0"><b class="pack-title">ตู้จั่วการ์ดอาชีพ</b>
-          <span class="small" style="color:var(--on-wood-muted)">จั่ววันนี้ ${P.drawn_today}/${P.daily_max} · ได้สูงสุดระดับ${esc(RAR[(best || 1) - 1][0])}</span></div></div>
-      <button type="button" class="btn primary pack-cta" data-draw="1" ${can ? '' : 'disabled'}>${left <= 0 ? 'วันนี้จั่วครบแล้ว' : `จั่วการ์ด 1 ใบ · ${num(P.price)} C`}</button>
+    keepState(el, () => { el.innerHTML = `<div class="card wood stack pack f-pack">
+      <div class="f-pack-row"><span class="f-pack-ico" aria-hidden="true">🎴</span>
+        <div class="f-pack-txt"><b>ตู้จั่วการ์ด</b><span class="small">จั่ววันนี้ <span class="num">${P.drawn_today}/${P.daily_max}</span></span></div>
+        <button type="button" class="btn primary f-pack-cta" data-draw="1" ${can ? '' : 'disabled'}>${left <= 0 ? 'ครบแล้ววันนี้' : `จั่ว 1 ใบ · <span class="num">${num(P.price)}</span> C`}</button></div>
       ${why ? `<p class="small pack-why" role="note">${why}${cry < P.price && left > 0 ? ' · ดูยอด Crystal ได้ที่แท็บกระเป๋า' : ''}</p>` : ''}
       <details class="pack-odds" data-k="odds"><summary class="sum-row small">โอกาสได้แต่ละระดับ · การันตีอีปิกขึ้นไปใน ${P.pity} ครั้ง</summary>
         <ul class="tier-ladder">${RAR.map(([th], i) => `<li class="rc-${i + 1}"><span class="rchip rc-${i + 1}">${th}</span><span class="small">${pct[i + 1] != null ? pct[i + 1] + '%' : 'ไม่มีในตู้'}</span></li>`).join('')}</ul>
-        <span class="small" style="color:var(--on-wood-muted)">นับจากอีปิกล่าสุด ${Math.min(P.since_epic, P.pity)}/${P.pity} ครั้ง · การ์ดซ้ำคืน ${num(P.refund)} C · การ์ดบางใบได้จากงานจริง กิลด์ สมาคม หรือตู้บอส · Gold และ Crystal ใช้ในเกมเท่านั้น</span>
+        <span class="small" style="color:var(--on-wood-muted)">ได้สูงสุดระดับ${esc(RAR[(best || 1) - 1][0])} · นับจากอีปิกล่าสุด ${Math.min(P.since_epic, P.pity)}/${P.pity} ครั้ง · การ์ดซ้ำคืน ${num(P.refund)} C · การ์ดบางใบได้จากงานจริง กิลด์ สมาคม หรือตู้บอส · Gold และ Crystal ใช้ในเกมเท่านั้น</span>
       </details>
     </div>`; });
   }
@@ -464,10 +475,16 @@
       <button type="button" class="btn primary" data-dsave="1" ${dirty && dr.main ? '' : 'disabled'}>${dirty ? (dr.main ? 'บันทึกเด็ค' : 'ต้องมีการ์ดหลักก่อนบันทึก') : 'บันทึกแล้ว ✓'}</button>
     </div>`;
     renderPack(); renderAssoc();
-    const sorted = S.cards.slice().sort((a, b) => (S.myCards.has(b.id) - S.myCards.has(a.id)) || (rar(b.rarity).n - rar(a.rarity).n));
-    $('cardList').innerHTML = sorted.map(cardTile).join('');
+    const byRar = (a, b) => rar(b.rarity).n - rar(a.rarity).n;
+    const have = owned.slice().sort(byRar);
+    // guild cards for sale are listed in the shop panel above, so the locked group skips them
+    const locked = S.cards.filter((c) => !S.myCards.has(c.id) && !(c.source === 'shop' && (c.shop_price || price(c.rarity)))).sort(byRar);
+    keepState($('cardList'), () => { $('cardList').innerHTML = (have.length ? have.map(cardTile).join('') : '<div class="empty" style="grid-column:1/-1">ยังไม่มีการ์ด — จั่วการ์ด หรือทำเควสต์ตามหมวดเพื่อปลดล็อก</div>')
+      + (locked.length ? `<details class="f-locked" data-k="locked"><summary class="sum-row"><span><b>ยังไม่มี <span class="num">${locked.length}</span> ใบ</b><span class="small muted f-locked-sub">แตะเพื่อดูวิธีได้การ์ดแต่ละใบ</span></span></summary>
+        <div class="f-locked-grid">${locked.map(cardTile).join('')}</div></details>` : ''); });
   }
   renderers.push(renderChar, renderDeck);
+  (() => { const dp = $('deckPanel'), pp = $('packPanel'); if (dp && pp && pp.parentNode === dp.parentNode) pp.parentNode.insertBefore(dp, pp); })();
 
   /* ---------- identity check ---------- */
   function openKyc() {
@@ -499,7 +516,6 @@
     const d = t.dataset;
     if (d.csub) { S.charSub = d.csub; renderChar(); return; }
     if (d.next) { doNext(d.next); return; }
-    if (d.statjump) { S.charSub = 'stats'; S.statInfo = d.statjump; renderChar(); const el = $('statPanel'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); return; }
     if (d.statinfo) { S.statInfo = S.statInfo === d.statinfo ? null : d.statinfo; renderChar(); return; }
     if (d.statinc || d.statdec) {
       const k = d.statinc || d.statdec, dr = S.statDraft = S.statDraft || {}, pts = Number(S.profile.stat_points) || 0;
@@ -509,8 +525,10 @@
       S.statInfo = k; renderChar(); return;
     }
     if (d.statreset) { S.statDraft = null; renderChar(); return; }
-    if (d.statsave) { saveStats(); }
+    if (d.statsave) { saveStats(); return; }
+    if (d.signout) { const so = $('signOut2'); if (so) so.click(); }
   });
+  $('view-char').addEventListener('toggle', (ev) => { if (ev.target.id === 'statRadar') S.charRadar = ev.target.open; }, true);
   $('view-char').addEventListener('submit', async (ev) => {
     ev.preventDefault(); const f = ev.target, btn = f.querySelector('button[type=submit]'); if (btn) btn.disabled = true;
     try {
@@ -552,18 +570,20 @@
     drawCard();
   });
   $('assocPanel').addEventListener('click', async (ev) => {
+    if (ev.target.closest('[data-cardbuy]')) return buyCard(ev);
     const b = ev.target.closest('[data-assocbuy]'); if (!b || b.disabled) return;
     const c = S.cards.find((x) => x.id === b.dataset.assocbuy); if (!c) return;
     const pr = c.shop_price || price(c.rarity);
     if (!await ask({ title: `ซื้อการ์ดสมาคม “${c.name}” 1 ใบ?`, body: `ระดับ${rar(c.rarity).th} · เข้าสต็อกไว้ตั้งเป็นรางวัลเควสต์`, cost: { gold: pr }, ok: 'ซื้อ' })) return;
     await rpc('buy_assoc_card', { p_card: c.id, p_qty: 1 }, `ซื้อ ${c.name} เข้าสต็อกแล้ว`);
   });
-  $('cardList').addEventListener('click', async (ev) => {
+  async function buyCard(ev) {
     const b = ev.target.closest('[data-cardbuy]'); if (!b || b.disabled) return;
     const c = S.cards.find((x) => x.id === b.dataset.cardbuy); if (!c) return;
     if (!await ask({ title: `ซื้อการ์ด “${c.name}”?`, body: `ระดับ${rar(c.rarity).th} · ${bonusText(c)}`, cost: { gold: c.shop_price || price(c.rarity) }, ok: 'ซื้อการ์ด' })) return;
     await rpc('buy_card', { p_card: c.id }, `ได้การ์ด ${c.name} แล้ว`);
-  });
+  }
+  $('cardList').addEventListener('click', buyCard);
   $('deckPanel').addEventListener('click', async (ev) => {
     const t = ev.target.closest('button'); if (!t) return;
     const dr = S.deckDraft; if (!dr) return;

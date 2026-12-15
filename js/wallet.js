@@ -22,7 +22,10 @@
     });
     const a = document.activeElement;
     if (a && root.contains(a) && a.form && a.form.id && a.name) focus = [a.form.id, a.name, a.selectionStart, a.selectionEnd];
+    // folded sections stay open across realtime redraws (P2 Builder G)
+    const open = [...root.querySelectorAll('details[data-keep]')].filter((d) => d.open).map((d) => d.dataset.keep);
     paint();
+    open.forEach((k) => { const d = root.querySelector(`details[data-keep="${k}"]`); if (d) d.open = true; });
     Object.entries(snap).forEach(([id, v]) => { const f = document.getElementById(id); if (f) Object.entries(v).forEach(([n, val]) => { if (f.elements[n]) f.elements[n].value = val; }); });
     if (focus) {
       const f = document.getElementById(focus[0]), e = f && f.elements[focus[1]];
@@ -106,12 +109,6 @@
       ${openOrders.length ? `<div class="section"><h2 class="dw-h">⏳ คำสั่งเติมเงินที่ค้างอยู่</h2><div class="card" style="padding:4px 14px">${openOrders.map((o) => `<div class="tx" style="flex-wrap:wrap">
         <div style="flex:1 1 180px;min-width:0"><b>${num(o.units)} ${o.currency === 'gold' ? 'G' : 'C'}</b> · ${baht(o.amount_thb)} บาท<div class="small muted">รหัส ${esc(o.ref_code)} · ${OSTATUS[o.status]} · ${ago(o.created_at)}</div></div>
         ${o.status === 'pending' ? `<button class="btn action sm" data-order="${o.id}">ชำระ/แนบสลิป</button><button class="btn sec sm" data-ocancel="${o.id}">ยกเลิก</button>` : ''}</div>`).join('')}</div></div>` : ''}
-      <div class="section"><div class="card rules-card stack" style="gap:6px">
-        <b>Gold ใช้ยังไง</b>
-        <span class="small">① หาได้จากการทำกิจวัตรทุกวัน ไม่ต้องเติมเงิน</span>
-        <span class="small">② ใช้ซื้ออาหาร ของในร้าน และลงประกาศงาน</span>
-        <span class="small">③ Gold และ Crystal ถอนเป็นเงินสดไม่ได้ · ค่าจ้างเควสต์เป็นเงินบาท แยกจาก Gold</span>
-      </div></div>
       ${(S.partners || []).length ? `<div class="section"><div class="card stack"><b>แลกเครดิตจากแอปอื่นเป็น Gold</b>
         <span class="small muted">เชื่อมบัญชีครั้งเดียว แล้วกดแลกจากในแอปนั้น · แลกเข้าได้ทางเดียว Gold แลกกลับไม่ได้</span>
         ${S.partners.map((x) => { const ln = S.xlinks[x.id] && S.xlinks[x.id].linked_at;
@@ -119,35 +116,53 @@
             <div class="small muted">${x.active ? `1 ${esc(x.unit_name)} = ${Number(x.gold_per_unit)} G · วันละไม่เกิน ${num(x.daily_cap_gold)} G` : 'เร็ว ๆ นี้'}${ln ? ' · <span style="color:var(--teal-ink)">เชื่อมแล้ว</span>' : ''}</div></div>
             ${x.active ? (ln ? `<button class="btn sec sm" data-xunlink="${x.id}">ยกเลิกเชื่อม</button>` : `<button class="btn action sm" data-xlink="${x.id}">สร้างรหัสเชื่อม</button>`) : ''}</div>`; }).join('')}
       </div></div>` : ''}
-      <div class="section"><div class="row between"><h2 class="dw-h">🛍️ ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>
-        <div class="row small" style="gap:6px">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="rchip rc-off" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
+      ${shopSection(w)}
+      <div class="section dw-folds">
+        <details class="card dw-fold" data-keep="explain"><summary><span aria-hidden="true">❓</span> Gold/Crystal คืออะไร?</summary>
+          <ul class="dw-explain">
+            <li><b>Gold</b> เงินในแอป (คล้าย Robux) หาได้ฟรีจากการทำกิจวัตรทุกวัน หรือเติมด้วยพร้อมเพย์ · ใช้ซื้ออาหาร ของในร้าน ลงประกาศงาน และมอบเควสต์ให้ลูก · ส่งต่อให้คนอื่นไม่ได้</li>
+            <li><b>Crystal</b> สกุลพิเศษ ใช้ซื้อของรุ่นจำกัด ส่งให้ลูกหลานหรือใครก็ได้ (วันละไม่เกิน ${num(S.settings.crystal_daily_transfer_max || 5000)} C)</li>
+            <li><b>ถอนเป็นเงินสดไม่ได้ทั้งคู่</b> — Gold และ Crystal ใช้ได้ในแอปเท่านั้น</li>
+            <li><b>ค่าจ้างงานเป็นเงินบาทจริง</b> แยกจาก Gold · ผู้จ้างจ่ายให้ผู้รับงานโดยตรงด้วย QR พร้อมเพย์หรือเงินสด แอปไม่ได้รับหรือถือเงินค่าจ้าง</li>
+            <li>ลงประกาศงานใช้ ${num(S.settings.post_fee_gold || 10)} G (ด่วน +${num(S.settings.urgent_fee_gold || 20)} G) · ผู้จ้างที่ไม่จ่ายค่าจ้างจะโพสต์งานใหม่ไม่ได้</li>
+            <li>เติมเงิน: สร้างคำสั่ง → สแกน QR พร้อมเพย์ตามยอด → แนบสลิป → ทีมการเงินตรวจแล้วเติมให้</li>
+          </ul></details>
+        ${payoutSection()}
+      </div>`;
+  }
+  // PromptPay for receiving baht wages — folded at the bottom; it is not part of Gold/Crystal
+  function payoutSection() {
+    const pp = (S.priv && S.priv.promptpay_id) || '';
+    const masked = pp ? '••••' + esc(String(pp).slice(-4)) : '';
+    return `<details class="card dw-fold" data-keep="payout"><summary><span aria-hidden="true">🏦</span> ตั้งค่ารับเงินบาท (PromptPay)${masked ? `<span class="dw-fold-note">ตั้งแล้ว ${masked}</span>` : '<span class="dw-fold-note">ยังไม่ได้ตั้ง</span>'}</summary>
+      <form class="stack" id="payoutForm" style="gap:8px;margin-top:10px">
+        <span class="small muted">ค่าจ้างงานเป็นเงินบาทที่ผู้จ้างโอนให้คุณตรง ไม่ผ่านแอป และไม่เกี่ยวกับ Gold/Crystal · ผู้จ้างเห็น QR ที่มียอดเงินเมื่องานของคุณเสร็จเท่านั้น</span>
+        <div class="row" style="align-items:flex-end"><label class="f" style="flex:1 1 200px">เบอร์ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก<input name="pp" inputmode="numeric" autocomplete="off" value="${esc(pp)}"></label>
+        <button class="btn sec" type="submit">บันทึก</button></div></form></details>`;
+  }
+  // Crystal shop: with fewer than 2 items it folds into one tappable row
+  function shopSection(w) {
+    const items = S.shop.filter((i) => i.active || S.myItems[i.id]).sort((a, b) => tier(a.tier).ord - tier(b.tier).ord || a.sort - b.sort);
+    const body = `<div class="dw-tiers small">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="rchip rc-off" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
         <span class="small muted">ตอนนี้หาได้สูงสุดระดับอีปิก · ระดับเลเจนด์ขึ้นไปยังไม่เปิด</span>
-        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${S.shop.filter((i) => i.active || S.myItems[i.id]).sort((a, b) => tier(a.tier).ord - tier(b.tier).ord || a.sort - b.sort).map((i) => {
-          const own = S.myItems[i.id];
-          const t = tier(i.tier);
-          const cur = i.currency === 'crystal' ? 'crystal' : 'gold', have = Number(w[cur]);
-          const soldOut = i.stock && i.sold >= i.stock, short = i.price && have < i.price;
-          const why = !own && i.active && i.price ? (soldOut ? 'ของหมดแล้ว' : short ? `${cur === 'crystal' ? 'Crystal' : 'Gold'} ไม่พอ (ขาด ${num(i.price - have)} ${cur === 'crystal' ? 'C' : 'G'})` : '') : '';
-          return `<article class="card stack${t.glow ? ' tier-glow' : ''} tier-${esc(t.id)}" style="gap:6px;border-color:${own && own.equipped ? 'var(--teal-600)' : t.color};border-width:2px">
+        <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${items.map((i) => shopCard(i, w)).join('') || '<div class="empty">ร้านยังไม่เปิด</div>'}</div>`;
+    if (items.length >= 2) return `<div class="section"><div class="row between"><h2 class="dw-h">🛍️ ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>${body}</div>`;
+    return `<div class="section"><details class="card dw-fold" data-keep="shop"><summary><span aria-hidden="true">🛍️</span> ร้านค้า<span class="dw-fold-note">${items.length ? `มี ${items.length} ชิ้น` : 'ยังไม่มีของ'}</span></summary>
+      <div class="stack" style="gap:8px;margin-top:10px">${body}</div></details></div>`;
+  }
+  function shopCard(i, w) {
+    const own = S.myItems[i.id];
+    const t = tier(i.tier);
+    const cur = i.currency === 'crystal' ? 'crystal' : 'gold', have = Number(w[cur]);
+    const soldOut = i.stock && i.sold >= i.stock, short = i.price && have < i.price;
+    const why = !own && i.active && i.price ? (soldOut ? 'ของหมดแล้ว' : short ? `${cur === 'crystal' ? 'Crystal' : 'Gold'} ไม่พอ (ขาด ${num(i.price - have)} ${cur === 'crystal' ? 'C' : 'G'})` : '') : '';
+    return `<article class="card stack${t.glow ? ' tier-glow' : ''} tier-${esc(t.id)}" style="gap:6px;border-color:${own && own.equipped ? 'var(--teal-600)' : t.color};border-width:2px">
             <div class="row between"><span class="row" style="gap:4px">${tierTag(i.tier)}<span class="tag" style="background:var(--parchment-200);color:var(--ink-soft)">${KIND[i.kind] || ''}${i.slot ? ' · ' + (SLOT[i.slot] || 'อื่น ๆ') : ''}</span></span>${i.kind === 'frame' && i.data && i.data.color ? `<span aria-hidden="true" style="width:18px;height:18px;border-radius:50%;border:3px solid ${esc(i.data.color)}"></span>` : ''}</div>
             <b>${esc(i.name)}</b><span class="small muted">${esc(i.description || '')}</span>
             <div class="row between dash" style="margin-top:auto"><span><span class="gold" style="${cur === 'crystal' ? 'color:var(--crystal-ink)' : ''}">${i.price ? num(i.price) + (cur === 'crystal' ? ' C' : ' G') : 'รางวัล'}</span>${i.stock ? `<span class="small muted"> · เหลือ ${num(Math.max(0, i.stock - i.sold))}/${num(i.stock)}</span>` : ''}</span>
               ${!own ? (i.active && i.price ? `<button class="btn primary sm" data-buy="${i.id}" ${why ? 'disabled' : ''}>ซื้อ</button>` : '') : i.kind === 'boost' ? '<span class="small" style="color:var(--teal-ink)">ใช้งานอยู่</span>'
                 : `<button class="btn ${own.equipped ? 'sec' : 'action'} sm" data-equip="${i.id}" data-on="${own.equipped ? 0 : 1}">${own.equipped ? 'ถอด' : 'ใส่'}</button>`}</div>
             ${why ? `<span class="dw-why dark">${why}</span>` : ''}</article>`;
-        }).join('') || '<div class="empty">ร้านยังไม่เปิด</div>'}</div></div>
-      <div class="section"><form class="card stack" id="payoutForm"><b>รับค่าจ้างเควสต์ทางพร้อมเพย์</b>
-        <span class="small muted">ค่าจ้างงานเป็นเงินบาทที่ผู้จ้างโอนให้คุณตรง ไม่ผ่านแอป และไม่เกี่ยวกับ Gold/Crystal · ผู้จ้างเห็น QR ที่มียอดเงินเมื่องานของคุณเสร็จเท่านั้น</span>
-        <div class="row" style="align-items:flex-end"><label class="f" style="flex:1 1 200px">เบอร์ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก<input name="pp" inputmode="numeric" autocomplete="off" value="${esc((S.priv && S.priv.promptpay_id) || '')}"></label>
-        <button class="btn sec" type="submit">บันทึก</button></div></form></div>
-      <div class="section"><details class="card"><summary style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">ระบบเงินทำงานอย่างไร</summary>
-        <ul class="small" style="margin:10px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px">
-          <li><b>Gold</b> เงินในแอป (คล้าย Robux) เติมด้วยพร้อมเพย์ ใช้ลงประกาศงาน ซื้อของ อาหาร และมอบเควสต์ให้ลูก · <b>ถอนไม่ได้</b></li>
-          <li><b>Crystal</b> สกุลพิเศษ ใช้ซื้อของรุ่นจำกัด ส่งให้ลูกหลานหรือใครก็ได้ (วันละไม่เกิน ${num(S.settings.crystal_daily_transfer_max || 5000)} C) · <b>ถอนไม่ได้</b></li>
-          <li><b>ค่าจ้างงานเป็นเงินบาทจริง</b> ผู้จ้างจ่ายให้ผู้รับงานโดยตรงด้วย QR พร้อมเพย์หรือเงินสด แอปไม่ได้รับหรือถือเงินค่าจ้าง</li>
-          <li>ลงประกาศงานใช้ ${num(S.settings.post_fee_gold || 10)} G (ด่วน +${num(S.settings.urgent_fee_gold || 20)} G) · ผู้จ้างที่ไม่จ่ายค่าจ้างจะโพสต์งานใหม่ไม่ได้</li>
-          <li>เติมเงิน: สร้างคำสั่ง → สแกน QR พร้อมเพย์ตามยอด → แนบสลิป → ทีมการเงินตรวจแล้วเติมให้</li>
-        </ul></details></div>`;
   }
   renderers.push(renderWallet);
 

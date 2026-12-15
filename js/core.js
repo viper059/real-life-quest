@@ -248,10 +248,14 @@
     $('hFace').textContent = ((p.display_name || p.username || '?').trim()[0] || '?').toUpperCase();
     const L = p.base_level, lo = 550 * (L - 1) ** 2, hi = 550 * L ** 2;
     const xp = Math.max(0, Math.min(100, Math.round(((p.base_exp || 0) - lo) / Math.max(1, hi - lo) * 100)));
+    const xpTxt = 'EXP ' + num(Math.max(0, (p.base_exp || 0) - lo)) + ' / ' + num(hi - lo) + ' สู่ Lv.' + (L + 1);
     $('hExp').style.width = xp + '%'; $('hExpBar').setAttribute('aria-valuenow', xp);
-    $('hExpBar').title = 'EXP ' + num(Math.max(0, (p.base_exp || 0) - lo)) + ' / ' + num(hi - lo) + ' สู่ Lv.' + (L + 1);
-    $('hSub').textContent = 'Lv.' + p.base_level + ' · ' + (p.title || p.job_class || 'นักผจญภัย');
+    $('hExpBar').setAttribute('aria-valuetext', xpTxt); $('hExpBar').title = xpTxt; $('hLv').textContent = 'Lv ' + L;
+    $('hSub').textContent = p.title || p.job_class || 'นักผจญภัย'; // level is already the "Lv N" label on the XP bar
     $('hGold').textContent = num(w.gold); $('hCrystal').textContent = num(w.crystal);
+    // the "G" / diamond icons are explained to screen readers (and on long-press via title)
+    $('hGoldPill').setAttribute('aria-label', 'Gold ' + num(w.gold) + ' — เงินในเกม ใช้ซื้อของในแอป');
+    $('hCrystalPill').setAttribute('aria-label', 'Crystal ' + num(w.crystal) + ' — เพชร ใช้สุ่มการ์ด');
     $('bellCount').textContent = S.unread > 9 ? '9+' : S.unread; $('bellCount').classList.toggle('hidden', !S.unread);
     $('adminLink').classList.toggle('hidden', !S.isStaff);
     renderKycBanner(); navBadges();
@@ -282,7 +286,7 @@
   function navBadges() {
     const r = rewardsWaiting(), pts = (S.profile && Number(S.profile.stat_points)) || 0;
     navDot(document.querySelector('nav.tabs button[data-tab="board"]'), r, r + ' รางวัลรอรับ');
-    navDot(document.querySelector('[data-qsub="plan"]'), r, r + ' รางวัลรอรับ');
+    // rewards badge lives on the bottom-nav tab only (not repeated on the "วันนี้" segment)
     navDot(document.querySelector('nav.tabs button[data-tab="char"]'), pts, pts + ' แต้มสเตตัสรออัป');
   }
 

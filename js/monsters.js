@@ -97,7 +97,7 @@
       </div>` : `<div class="empty">ยังไม่มีมอนสเตอร์ในรัศมี 5 กม. จากคุณ<br><span class="small muted">ทีมงานจะวางมอนสเตอร์ตามสถานที่ต่าง ๆ เรื่อย ๆ — แวะมาดูใหม่นะ</span></div>`}
       ${others.length ? `<h2 class="mon-sub">ตัวอื่นใกล้ ๆ</h2><div class="stack" style="gap:8px">${others.map((m) => { const x = status(m), kk = KIND[m.kind] || ['👾', '']; return `<button type="button" class="mon-row st-${x.st}" data-monsel="${esc(m.id)}">
           <span class="mon-row-ico" aria-hidden="true">${kk[0]}</span><span class="mon-row-main"><b>${esc(m.name)}</b> <span class="small">Lv.${m.level}</span><span class="small mon-row-st">${x.ok ? '✓ สู้ได้เลย' : esc(x.text)}</span></span><span class="mon-row-go" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''}
-      ${M.monsters.length ? '<details class="mon-mapbox" id="monMapBox"' + (S.monMap ? ' open' : '') + '><summary>🗺️ ดูแผนที่</summary><div id="monMap" class="radar" aria-label="แผนที่มอนสเตอร์"></div></details>' : ''}`;
+      ${M.monsters.length ? '<details class="mon-mapbox" id="monMapBox"' + (S.monMap ? ' open' : '') + '><summary class="btn sec mon-mapbtn"><span class="mm-show">🗺️ ดูแผนที่</span><span class="mm-hide">ซ่อนแผนที่</span></summary><div id="monMap" class="radar" aria-label="แผนที่มอนสเตอร์"></div></details>' : ''}`;
     if (S.monMap) drawMap();
   }
   async function drawMap() {
