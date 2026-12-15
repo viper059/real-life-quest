@@ -3,22 +3,32 @@
 (() => {
   const THREE_URL = 'https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js';
   let T = null, loading = null;
-  const load = () => T ? Promise.resolve(T) : (loading = loading || new Promise((res, rej) => {
-    const s = document.createElement('script'); s.src = THREE_URL;
-    s.onload = () => { T = window.THREE; res(T); }; s.onerror = () => rej(new Error('โหลดโมเดล 3 มิติไม่ได้'));
-    document.head.appendChild(s);
-  }));
+  // one shared loader (monsters.js uses it too): reuses window.THREE, never downloads twice, and a failed try can be retried
+  const load = () => {
+    if (!T && window.THREE) T = window.THREE;
+    if (T) return Promise.resolve(T);
+    return (loading = loading || new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = THREE_URL;
+      s.onload = () => { T = window.THREE; res(T); };
+      s.onerror = () => { loading = null; s.remove(); rej(new Error('โหลดโมเดล 3 มิติไม่ได้')); };
+      document.head.appendChild(s);
+    }));
+  };
+  App.loadThree = load;
 
   const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const stage = document.createElement('div');
   stage.className = 'avatar-stage';
-  stage.innerHTML = '<div class="avatar-hint small">ลากเพื่อหมุน · ถ่างนิ้วหรือเลื่อนลูกกลิ้งเพื่อซูม · แตะสองครั้งรีเซ็ต</div>';
+  stage.innerHTML = '<div class="avatar-hint small">ลากเพื่อหมุน · ถ่างนิ้วเพื่อซูม</div>';
   stage.setAttribute('role', 'img');
 
-  let renderer, scene, camera, root, rig = {}, itemsGroup, platform, spec = null, started = false;
+  let renderer, scene, camera, root, rig = {}, itemsGroup, platform, spec = null, started = false, raf = 0, ro = null, io = null;
   let yaw = 0.5, pitch = 0.12, dist = 8.6, autoSpin = !reduced, t0 = performance.now(), visible = true;
 
   const mat = (c, opts) => new T.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.75, metalness: 0.05 }, opts || {}));
+  // free GPU memory held by a mesh tree (geometries + materials)
+  const free = (o) => o.traverse((x) => { if (x.geometry) x.geometry.dispose(); const m = x.material; if (m) (Array.isArray(m) ? m : [m]).forEach((k) => k.dispose()); });
+  const setMat = (mesh, m) => { if (mesh.material && mesh.material !== m) mesh.material.dispose(); mesh.material = m; };
   const box = (w, h, d, m) => new T.Mesh(new T.BoxGeometry(w, h, d), m);
   const cyl = (rt, rb, h, m, seg) => new T.Mesh(new T.CylinderGeometry(rt, rb, h, seg || 24), m);
 
@@ -64,19 +74,19 @@
     const mouth = box(0.2, 0.04, 0.02, mat('#8a3a0b')); mouth.position.set(0, 0.24, 0.38); rig.head.add(mouth);
     itemsGroup = new T.Group(); root.add(itemsGroup);
     bindControls();
-    new ResizeObserver(resize).observe(stage);
-    if ('IntersectionObserver' in window) new IntersectionObserver((es) => { visible = es[0].isIntersecting; }).observe(stage);
-    resize(); started = true; requestAnimationFrame(tick);
+    ro = new ResizeObserver(resize); ro.observe(stage);
+    if ('IntersectionObserver' in window) { io = new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible) wake(); }); io.observe(stage); }
+    resize(); started = true; wake();
   }
 
   function paint() {
     const a = Object.assign({ skin: '#f1c27d', hair: '#2a1b11', shirt: '#1f6f6b', pants: '#3a2618', shoes: '#2a1b11' }, spec.avatar || {});
-    const set = (obj, name, color) => obj.traverse((o) => { if (o.isMesh && o.name === name) o.material = mat(color); });
+    const set = (obj, name, color) => obj.traverse((o) => { if (o.isMesh && o.name === name) setMat(o, mat(color)); });
     set(rig.head, 'skull', a.skin); set(rig.head, 'hair', a.hair);
-    rig.torso.material = mat(a.shirt);
+    setMat(rig.torso, mat(a.shirt));
     [rig.armL, rig.armR].forEach((g) => { set(g, 'sleeve', a.shirt); set(g, 'arm', a.skin); });
     [rig.legL, rig.legR].forEach((g) => { set(g, 'leg', a.pants); set(g, 'shoe', a.shoes); });
-    rig.ring.material = mat(spec.frame || '#8a6a3a', { metalness: 0.6, roughness: 0.35, emissive: spec.frame || '#000000', emissiveIntensity: spec.frame ? 0.25 : 0 });
+    setMat(rig.ring, mat(spec.frame || '#8a6a3a', { metalness: 0.6, roughness: 0.35, emissive: spec.frame || '#000000', emissiveIntensity: spec.frame ? 0.25 : 0 }));
   }
 
   // Item models. Unknown items fall back to a simple piece for their slot, tinted by item colour or tier.
@@ -118,7 +128,7 @@
     // clear previous items from every body part
     const kill = [];
     root.traverse((o) => { if (o.userData.item) kill.push(o); });
-    kill.forEach((o) => o.parent.remove(o));
+    kill.forEach((o) => { if (o.parent) o.parent.remove(o); free(o); });
     rig.cape = null;
     (spec.items || []).forEach((it) => {
       const before = new Set(); root.traverse((o) => before.add(o));
@@ -159,9 +169,13 @@
     });
   }
 
+  // The loop only runs while the avatar is on screen; it stops itself otherwise and wake() restarts it.
+  function wake() { if (started && !raf && visible && document.body.contains(stage) && !document.hidden) raf = requestAnimationFrame(tick); }
+  document.addEventListener('visibilitychange', wake);
   function tick(now) {
-    requestAnimationFrame(tick);
-    if (!visible || !document.body.contains(stage)) return;
+    raf = 0;
+    if (!visible || !document.body.contains(stage) || document.hidden || !stage.offsetParent) return;
+    raf = requestAnimationFrame(tick);
     const t = (now - t0) / 1000;
     if (autoSpin) yaw += 0.006;
     const cy = 1.75;
@@ -181,10 +195,28 @@
     spec = newSpec;
     if (stage.parentNode !== slot) slot.appendChild(stage);
     stage.setAttribute('aria-label', 'ตัวละคร 3 มิติ' + ((spec.items || []).length ? ' สวม ' + spec.items.map((i) => i.name).join(', ') : ''));
-    try { await load(); } catch (e) { stage.innerHTML = '<div class="empty">โหลดโมเดล 3 มิติไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>'; return; }
+    const fail = stage.querySelector('.avatar-fail'); if (fail) fail.remove();
+    try { await load(); } catch (e) {
+      if (stage.querySelector('.avatar-fail')) return;
+      const box = document.createElement('div'); box.className = 'empty avatar-fail';
+      box.innerHTML = 'โหลดโมเดล 3 มิติไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่<br><button type="button" class="btn sec" style="margin-top:8px">ลองใหม่</button>';
+      box.querySelector('button').onclick = () => show(slot, spec);
+      stage.appendChild(box); return;
+    }
+    // the player may have left the tab (or the slot was re-rendered away) while three.js was loading
+    if (!document.body.contains(stage) || !stage.offsetParent) return;
     if (!started) build();
-    paint(); dressUp(); resize();
+    paint(); dressUp(); resize(); wake();
   }
 
-  App.avatar = { show };
+  // Free everything (renderer, geometries, materials, observers). show() rebuilds on next use.
+  function dispose() {
+    if (!started) return;
+    cancelAnimationFrame(raf); raf = 0;
+    if (ro) ro.disconnect(); if (io) io.disconnect(); ro = io = null;
+    free(scene); renderer.dispose(); if (renderer.forceContextLoss) renderer.forceContextLoss();
+    renderer.domElement.remove(); renderer = scene = camera = root = itemsGroup = platform = null; rig = {}; started = false;
+  }
+
+  App.avatar = { show, dispose };
 })();

@@ -16,53 +16,94 @@
     }
     return loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js', () => window.L).then(() => { L = window.L; });
   }
-  const loadThree = () => loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', () => window.THREE).then(() => window.THREE);
+  // share avatar.js's loader so three.js is never downloaded twice
+  const loadThree = () => (App.loadThree ? App.loadThree() : loadScript('https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js', () => window.THREE).then(() => window.THREE));
 
+  // Thai reason + fix for every way getting the position can fail
+  function posError(code) {
+    const e = new Error(code === 1 ? 'ยังไม่ได้อนุญาตให้ใช้ตำแหน่ง' : code === 3 ? 'หาตำแหน่งนานเกินไป' : code === 'none' ? 'อุปกรณ์นี้หาตำแหน่งไม่ได้' : 'หาตำแหน่งไม่เจอ');
+    e.geo = code; return e;
+  }
   function getPos() {
     return new Promise((res, rej) => {
-      if (!navigator.geolocation) return rej(new Error('อุปกรณ์นี้หาตำแหน่งไม่ได้'));
+      if (!navigator.geolocation) return rej(posError('none'));
       navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, speed: p.coords.speed }),
-        () => rej(new Error('ไม่ได้รับอนุญาตให้ใช้ตำแหน่ง — เปิดสิทธิ์ตำแหน่งในเบราว์เซอร์')), { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
+        (er) => rej(posError(er && er.code)), { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
     });
   }
 
+  let busy = false, failed = null;
   async function load() {
-    const el = $('qsub-monster'); if (!el) return;
-    if (!M) el.innerHTML = '<div class="empty">กำลังหาตำแหน่งของคุณ…</div>';
+    const el = $('qsub-monster'); if (!el || busy) return;
+    busy = true;
+    if (!M) el.innerHTML = '<div class="mon-wait" role="status"><span class="mon-spin" aria-hidden="true"></span>กำลังหาตำแหน่งของคุณ…</div>';
+    else { const b = $('monRetry'); if (b) { b.disabled = true; b.classList.add('busy'); } }
     try {
       const pos = await getPos();
       const { data, error } = await sb.rpc('nearby_monsters', { p_lat: pos.lat, p_lng: pos.lng });
       if (error) throw error;
-      M = { pos, ...data };
+      M = { pos, ...data }; failed = null;
+      if (S.monSel && !M.monsters.some((m) => m.id === S.monSel)) S.monSel = null;
       render();
-    } catch (e) { el.innerHTML = `<div class="empty">${esc(App.errText(e))}<br><button class="btn sec sm" id="monRetry" style="margin-top:10px">ลองใหม่</button></div>`; }
+    } catch (e) { failed = e; M = M && !e.geo ? M : null; renderError(e); }
+    busy = false;
   }
-  App.loadMonsters = () => { load(); clearInterval(timer); timer = setInterval(() => { if (S.qsub === 'monster' && S.tab === 'board' && !document.hidden && $('sheet').classList.contains('hidden')) load(); }, 30000); };
+  function renderError(e) {
+    const el = $('qsub-monster'); if (!el) return;
+    const g = e.geo, help = g === 1 ? 'แตะปุ่มด้านล่าง แล้วเลือก “อนุญาต” · ถ้าเคยกดไม่อนุญาต ให้แตะไอคอนแม่กุญแจข้างช่องที่อยู่เว็บ → ตำแหน่ง → อนุญาต แล้วลองใหม่'
+      : g === 3 || g === 2 ? 'ออกไปที่โล่งหรือใกล้หน้าต่าง เปิด GPS ในเครื่อง แล้วลองใหม่' : g === 'none' ? 'ลองเปิดแอปด้วยมือถือที่มี GPS' : '';
+    el.innerHTML = `<div class="row between mon-head"><h1 style="font-size:24px">มอนสเตอร์</h1></div>
+      <div class="card stack mon-fail" role="alert"><div class="mon-fail-ico" aria-hidden="true">${g ? '📍' : '⚠️'}</div>
+        <b>${esc(g ? e.message : App.errText(e))}</b>${help ? `<span class="small muted">${help}</span>` : ''}
+        ${g === 'none' ? '' : `<button class="btn primary mon-big" id="monRetry" type="button">${g === 1 ? 'อนุญาตตำแหน่ง แล้วลองใหม่' : 'ลองใหม่'}</button>`}</div>`;
+  }
+  App.loadMonsters = () => { load(); clearInterval(timer); timer = setInterval(() => { if (S.qsub === 'monster' && S.tab === 'board' && !document.hidden && $('sheet').classList.contains('hidden') && !document.querySelector('.battle')) load(); }, 30000); };
 
   const moving = () => M && M.pos.speed != null && M.pos.speed > MOVING_MS;
+  const hhmm = (d) => new Date(d).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.';
+  // what the big button does for one monster: fight, walk closer, or a plain reason + a fix
   function status(m) {
-    if (m.rest_until && new Date(m.rest_until) > Date.now()) return { ok: false, text: 'พักอยู่ · กลับมาได้ ' + new Date(m.rest_until).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' }) + ' น.' };
-    if (M.kills_today >= M.daily_max) return { ok: false, text: `ครบ ${M.daily_max} ตัวแล้ววันนี้` };
-    if (!m.in_range) return { ok: false, text: `ห่าง ${num(m.distance_m)} ม. — เดินเข้าไปให้อยู่ใน ${M.radius_m} ม.` };
-    if (moving()) return { ok: false, text: 'กำลังเคลื่อนที่เร็ว — หยุดก่อนจึงจะสู้ได้' };
-    return { ok: true, text: 'อยู่ในระยะ — สู้ได้เลย' };
+    if (M.kills_today >= M.daily_max) return { st: 'done', ok: false, text: `วันนี้สู้ครบ ${M.daily_max} ตัวแล้ว — มาใหม่พรุ่งนี้`, btn: 'ครบโควตาวันนี้' };
+    if (m.rest_until && new Date(m.rest_until) > Date.now()) return { st: 'rest', ok: false, text: `ตัวนี้กำลังพัก กลับมาได้ ${hhmm(m.rest_until)}`, btn: 'รอให้ฟื้นตัว', fix: 'other' };
+    if (!m.in_range) return { st: 'far', ok: false, text: `ห่าง ${num(m.distance_m)} ม. — ต้องเข้าใกล้ให้เหลือไม่เกิน ${M.radius_m} ม.`, btn: 'เข้าใกล้', go: true };
+    if (moving()) return { st: 'moving', ok: false, text: 'คุณกำลังเคลื่อนที่ — หยุดยืนในที่ปลอดภัยก่อนจึงสู้ได้', btn: 'หยุดแล้ว ตรวจใหม่', fix: 'refresh' };
+    return { st: 'ok', ok: true, text: 'อยู่ในระยะแล้ว — สู้ได้เลย!', btn: 'สู้' };
+  }
+  function pick() {
+    const list = M.monsters; if (!list.length) return null;
+    const sel = list.find((m) => m.id === S.monSel); if (sel) return sel;
+    return list.slice().sort((a, b) => (status(b).ok - status(a).ok) || (a.distance_m - b.distance_m))[0];
   }
 
   async function render() {
     const el = $('qsub-monster'); if (!el || !M) return;
-    el.innerHTML = `<div class="row between" style="margin:14px 0 10px"><h1 style="font-size:24px">มอนสเตอร์</h1><button class="btn sec sm" id="monRetry" type="button">รีเฟรชตำแหน่ง</button></div>
-      <div class="card wood stack"><div class="row between small" style="color:var(--on-wood-muted)"><span>สู้แล้ววันนี้</span><span>${M.kills_today} / ${M.daily_max} ตัว</span></div>
-        <div class="bar dark"><div style="width:${Math.min(100, Math.round(M.kills_today / M.daily_max * 100))}%;background:var(--exp)"></div></div>
-        <span class="small" style="color:var(--on-wood-muted)">เดินไปหามอนสเตอร์ตามจุดบนแผนที่ แล้วสู้เมื่ออยู่ในระยะ ${M.radius_m} ม. · ห้ามเล่นขณะเดินหรือขับรถ</span></div>
-      <div id="monMap" class="radar" style="margin-top:12px" aria-label="แผนที่มอนสเตอร์"></div>
-      <div class="stack" style="margin-top:12px">${M.monsters.length ? M.monsters.map((m) => { const s = status(m), k = KIND[m.kind];
-        return `<div class="card row" style="align-items:center;gap:12px"><div style="font-size:34px;line-height:1" aria-hidden="true">${k[0]}</div>
-          <div style="flex:1;min-width:0"><b>${esc(m.name)}</b> <span class="rank">Lv.${m.level}</span>
-            <div class="small muted">${k[1]} · +${m.exp} EXP${m.gold ? ` · +${m.gold} G` : ''}</div>
-            <div class="small" style="color:${s.ok ? 'var(--teal-ink)' : 'var(--ink-muted)'}">${esc(s.text)}</div></div>
-          <button class="btn ${s.ok ? 'action' : 'sec'} sm" data-fight="${m.id}" ${s.ok ? '' : 'disabled'}>สู้</button></div>`; }).join('')
-        : '<div class="empty">ยังไม่มีมอนสเตอร์ในรัศมี 5 กม. จากคุณ<br><span class="small muted">ทีมงานจะวางมอนสเตอร์ตามสถานที่ต่าง ๆ เรื่อย ๆ</span></div>'}</div>`;
-    try { await loadLeaflet(); } catch (e) { $('monMap').innerHTML = '<div class="empty">โหลดแผนที่ไม่ได้ ใช้รายการด้านล่างแทน</div>'; return; }
+    const t = pick(), s = t && status(t), k = t && (KIND[t.kind] || ['👾', 'มอนสเตอร์']);
+    const others = t ? M.monsters.filter((m) => m.id !== t.id) : [];
+    el.innerHTML = `<div class="row between mon-head"><h1 style="font-size:24px">มอนสเตอร์</h1>
+        <button class="btn sec" id="monRetry" type="button" aria-label="หาตำแหน่งใหม่">📍 ตำแหน่งใหม่</button></div>
+      <div class="mon-quota small"><span>สู้แล้ววันนี้ <b>${M.kills_today}/${M.daily_max}</b> ตัว</span><div class="bar"><div style="width:${Math.min(100, Math.round(M.kills_today / M.daily_max * 100))}%;background:var(--exp)"></div></div></div>
+      ${t ? `<div class="card wood mon-hero st-${s.st}">
+        <div class="mon-portrait" aria-hidden="true">${k[0]}</div>
+        <div class="mon-info"><b class="mon-name">${esc(t.name)}</b> <span class="rank">Lv.${t.level}</span>
+          <div class="small" style="color:var(--on-wood-muted)">${k[1]} · รางวัล +${num(t.exp)} EXP${t.gold ? ` · +${num(t.gold)} G` : ''}</div></div>
+        <p class="mon-why" role="status">${esc(s.text)}</p>
+        ${s.go ? `<div class="mon-dist" aria-hidden="true"><span>${num(t.distance_m)} ม.</span><div class="bar dark"><div style="width:${Math.max(4, Math.min(100, Math.round(M.radius_m / Math.max(t.distance_m, 1) * 100)))}%;background:var(--gold-500)"></div></div><span>${M.radius_m} ม.</span></div>` : ''}
+        ${s.ok ? `<button class="btn action mon-big" data-fight="${esc(t.id)}" type="button">⚔️ สู้</button>`
+          : s.go ? `<a class="btn primary mon-big" href="${App.navUrl(t.lat, t.lng)}" target="_blank" rel="noopener">🚶 เข้าใกล้ (เปิดเส้นทางเดิน)</a>
+            <button class="btn sec" id="monRetry2" type="button">ถึงแล้ว — ตรวจตำแหน่งใหม่</button>`
+          : s.fix === 'refresh' ? `<button class="btn primary mon-big" id="monRetry2" type="button">${s.btn}</button>`
+          : `<button class="btn mon-big" type="button" disabled>${s.btn}</button>${s.fix === 'other' && others.length ? '<span class="small" style="color:var(--on-wood-muted);text-align:center">เลือกตัวอื่นด้านล่างได้</span>' : ''}`}
+        <span class="small mon-safe">⚠️ ห้ามเล่นขณะเดินข้ามถนน ขี่ หรือขับรถ</span>
+      </div>` : `<div class="empty">ยังไม่มีมอนสเตอร์ในรัศมี 5 กม. จากคุณ<br><span class="small muted">ทีมงานจะวางมอนสเตอร์ตามสถานที่ต่าง ๆ เรื่อย ๆ — แวะมาดูใหม่นะ</span></div>`}
+      ${others.length ? `<h2 class="mon-sub">ตัวอื่นใกล้ ๆ</h2><div class="stack" style="gap:8px">${others.map((m) => { const x = status(m), kk = KIND[m.kind] || ['👾', '']; return `<button type="button" class="mon-row st-${x.st}" data-monsel="${esc(m.id)}">
+          <span class="mon-row-ico" aria-hidden="true">${kk[0]}</span><span class="mon-row-main"><b>${esc(m.name)}</b> <span class="small">Lv.${m.level}</span><span class="small mon-row-st">${x.ok ? '✓ สู้ได้เลย' : esc(x.text)}</span></span><span class="mon-row-go" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''}
+      ${M.monsters.length ? '<details class="mon-mapbox" id="monMapBox"' + (S.monMap ? ' open' : '') + '><summary>🗺️ ดูแผนที่</summary><div id="monMap" class="radar" aria-label="แผนที่มอนสเตอร์"></div></details>' : ''}`;
+    if (S.monMap) drawMap();
+  }
+  async function drawMap() {
+    const box = $('monMap'); if (!box || !M) return;
+    try { await loadLeaflet(); } catch (e) { box.innerHTML = '<div class="empty">โหลดแผนที่ไม่ได้ — ใช้รายการด้านบนแทนได้</div>'; return; }
+    if (!$('monMap')) return;
     if (map) { map.remove(); map = null; }
     map = L.map('monMap', { zoomControl: true }).setView([M.pos.lat, M.pos.lng], 16);
     L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
@@ -70,7 +111,7 @@
     L.circleMarker([M.pos.lat, M.pos.lng], { radius: 8, color: '#1f6f6b', fillColor: '#1f6f6b', fillOpacity: 0.9 }).addTo(layer).bindTooltip('คุณอยู่ที่นี่');
     M.monsters.forEach((m) => {
       L.circle([m.lat, m.lng], { radius: M.radius_m, color: '#b3261e', fillColor: '#b3261e', fillOpacity: 0.12, weight: 1 }).addTo(layer);
-      L.marker([m.lat, m.lng], { icon: L.divIcon({ className: 'mon-pin', html: KIND[m.kind][0], iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(layer)
+      L.marker([m.lat, m.lng], { icon: L.divIcon({ className: 'mon-pin', html: (KIND[m.kind] || ['👾'])[0], iconSize: [34, 34], iconAnchor: [17, 17] }) }).addTo(layer)
         .bindPopup(`<b>${esc(m.name)}</b> Lv.${m.level}<br>ห่าง ${num(m.distance_m)} ม.`);
     });
     setTimeout(() => map && map.invalidateSize(), 50);
@@ -109,7 +150,7 @@
 
   async function startFight(id) {
     const m = M.monsters.find((x) => x.id === id); if (!m) return;
-    let T; try { T = await loadThree(); } catch (e) { return toast(e.message, true); }
+    let T; try { T = await loadThree(); } catch (e) { return toast('โหลดฉากต่อสู้ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่', true); }
     const P = S.profile || {}, lv = P.base_level || 1, st = { str: P.str || 1, agi: P.agi || 1, vit: P.vit || 1, int: P.int || 1, dex: P.dex || 1, luk: P.luk || 1 };
     if (S.cards && S.deck) ['main_card', 'support1', 'support2', 'support3'].forEach((k) => { const c = S.cards.find((x) => x.id === S.deck[k]); if (c) Object.entries(c.stats || {}).forEach(([s, v]) => { if (s in st) st[s] += v; }); });
     const maxHp = 100 + st.vit * 20 + lv * 10, maxSp = 30 + st.int * 3, atk = 8 + st.str * 2 + lv;
@@ -119,7 +160,7 @@
     let pHp = maxHp, pSp = maxSp, mHp = mMax, engaged = false, over = false, done = false, attacks = 0, t0 = null, last = null, aT = 0, mT = 0, spT = 0, bashCd = 0, healCd = 0, swing = -9, lunge = -9, mShake = -9, raf = 0;
 
     const ov = document.createElement('div'); ov.className = 'battle';
-    ov.innerHTML = `<div class="b-top"><div class="b-mon"><b>${esc(m.name)}</b> <span class="rank">Lv.${m.level}</span><div class="bar b-bar"><div id="bMHp" style="width:100%;background:var(--danger)"></div></div></div><button class="btn sec sm" id="bFlee" type="button">🏃 หนี</button></div>
+    ov.innerHTML = `<div class="b-top"><div class="b-mon"><b>${esc(m.name)}</b> <span class="rank">Lv.${m.level}</span><div class="bar b-bar"><div id="bMHp" style="width:100%;background:var(--danger)"></div></div></div><button class="btn sec" id="bFlee" type="button">🏃 หนี</button></div>
       <div class="b-stage" id="bStage"><div class="b-hint small" id="bHint">แตะมอนสเตอร์เพื่อเริ่มโจมตี</div></div>
       <div class="b-hud"><div class="b-me"><div class="small"><b>${esc((App.S.profile && (App.S.profile.display_name || App.S.profile.username)) || 'นักผจญภัย')}</b> Lv.${lv}</div>
         <div class="b-line"><span>HP</span><div class="bar b-bar"><div id="bHp" style="width:100%;background:#3aa86a"></div></div><span id="bHpT">${maxHp}</span></div>
@@ -195,17 +236,35 @@
     $b('bAtk').onclick = engage;
     $b('bBash').onclick = () => { if (over || pSp < 10 || bashCd > 0) return; engage(); pSp -= 10; bashCd = 4; heroHit(2.5, true); };
     $b('bHeal').onclick = () => { if (over || pSp < 15 || healCd > 0) return; engage(); pSp -= 15; healCd = 8; const h = Math.round(maxHp * 0.25); pHp = Math.min(maxHp, pHp + h); float(hero, 3.2, '+' + h, 'heal'); };
-    function close() { done = true; cancelAnimationFrame(raf); window.removeEventListener('resize', fit); renderer.dispose(); ov.remove(); document.body.style.overflow = ''; load(); }
+    // leaving the fight frees everything: animation loop, listeners, geometries, materials, GPU context
+    function close() {
+      if (done) return; done = true; cancelAnimationFrame(raf);
+      window.removeEventListener('resize', fit); window.removeEventListener('popstate', close); window.removeEventListener('hashchange', close);
+      scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); const mm = o.material; if (mm) (Array.isArray(mm) ? mm : [mm]).forEach((x) => x.dispose()); });
+      renderer.dispose(); if (renderer.forceContextLoss) renderer.forceContextLoss();
+      ov.remove(); document.body.style.overflow = ''; load();
+    }
     $b('bFlee').onclick = close;
+    // phone Back / tab change leaves the fight (popstate is armed late: closing the safety sheet itself goes Back once)
+    window.addEventListener('hashchange', close); setTimeout(() => { if (!done) window.addEventListener('popstate', close); }, 800);
   }
 
+  // leaving the monster screen drops the Leaflet map (rebuilt when the map is opened again)
+  new MutationObserver(() => { if ($('qsub-monster').classList.contains('hidden') && map) { map.remove(); map = null; } })
+    .observe($('qsub-monster'), { attributes: true, attributeFilter: ['class'] });
+  $('qsub-monster').addEventListener('toggle', (ev) => {
+    if (ev.target.id !== 'monMapBox') return;
+    S.monMap = ev.target.open; if (S.monMap) drawMap(); else if (map) { map.remove(); map = null; }
+  }, true);
   $('qsub-monster').addEventListener('click', (ev) => {
-    if (ev.target.closest('#monRetry')) { load(); return; }
+    if (ev.target.closest('#monRetry,#monRetry2')) { load(); return; }
+    const sel = ev.target.closest('[data-monsel]');
+    if (sel) { S.monSel = sel.dataset.monsel; render(); const h = document.querySelector('.mon-hero'); if (h && h.scrollIntoView) h.scrollIntoView({ block: 'center' }); return; }
     const b = ev.target.closest('[data-fight]'); if (!b || b.disabled) return;
     const id = b.dataset.fight;
     openSheet('ก่อนสู้มอนสเตอร์', `<div class="stack"><div class="card" style="border-color:var(--gold-500)"><b>⚠️ ความปลอดภัยก่อน</b>
         <ul class="small" style="margin:6px 0 0;padding-left:18px"><li>หยุดยืนในที่ปลอดภัย ห่างจากถนนและรถวิ่ง</li><li>ห้ามเล่นขณะเดิน ขี่ หรือขับรถ</li><li>มองรอบตัวก่อนก้มดูจอ</li></ul></div>
         <button class="btn action" id="monGo" type="button">ฉันหยุดอยู่ในที่ปลอดภัยแล้ว — เริ่มสู้</button></div>`);
-    $('monGo').onclick = () => { closeSheet(); startFight(id); };
+    $('monGo').onclick = async () => { const g = $('monGo'); g.disabled = true; g.classList.add('busy'); g.setAttribute('aria-busy', 'true'); if (!window.THREE) { try { await loadThree(); } catch (_) { /* startFight shows the error */ } } closeSheet(); startFight(id); };
   });
 })();

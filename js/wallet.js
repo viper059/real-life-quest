@@ -1,9 +1,34 @@
-/* Real-life Quest — wallet: Gold (pays for work) and Crystal (giftable, shop) — neither can be withdrawn, PromptPay top-up, shop. */
+/* Real-life Quest — wallet: Gold (in-app spending: food, shop, job-post fees) and Crystal (giftable, shop) — neither can be withdrawn, PromptPay top-up, shop. */
 (() => {
   const { sb, S, TX, tier, tierTag, $, esc, num, ago, when, toast, rpc, refresh, loaders, renderers, openSheet, closeSheet, upload, promptpayPayload, qrSvg } = App;
   const OSTATUS = { pending: 'รอโอนเงิน', notified: 'แจ้งโอนแล้ว · รอตรวจสลิป', paid: 'สำเร็จ', rejected: 'ไม่ผ่าน', cancelled: 'ยกเลิก' };
   const KIND = { frame: 'กรอบโปรไฟล์', title: 'ฉายา', costume: 'ชุดแต่งตัว', boost: 'เพิ่มความสามารถ' };
+  const SLOT = { head: 'หัว', body: 'ลำตัว', feet: 'เท้า', tool: 'เครื่องมือ', acc: 'เครื่องประดับ' };
   const baht = (n) => Number(n).toLocaleString('th-TH', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+  /* ---------- small shared helpers (Builder D) ---------- */
+  // bottom-sheet confirm from core (falls back to the browser confirm until core ships App.ask)
+  const ask = (o) => (App.ask ? App.ask(o) : Promise.resolve(window.confirm([o.title, o.body].filter(Boolean).join('\n'))));
+  // show a busy state on the button we pressed while the action runs (App.ask can steal core's "last pressed button")
+  async function busy(b, fn) {
+    if (b) { b.disabled = true; b.classList.add('busy'); b.setAttribute('aria-busy', 'true'); }
+    try { return await fn(); } finally { if (b && b.isConnected) { b.disabled = false; b.classList.remove('busy'); b.removeAttribute('aria-busy'); } }
+  }
+  // re-render without losing what the player is typing (realtime refreshes redraw the whole view)
+  function keepForms(root, paint) {
+    const snap = {}; let focus = null;
+    root.querySelectorAll('form[id]').forEach((f) => {
+      const v = {}; [...f.elements].forEach((e) => { if (e.name && e.type !== 'file' && e.value !== e.defaultValue) v[e.name] = e.value; }); snap[f.id] = v;
+    });
+    const a = document.activeElement;
+    if (a && root.contains(a) && a.form && a.form.id && a.name) focus = [a.form.id, a.name, a.selectionStart, a.selectionEnd];
+    paint();
+    Object.entries(snap).forEach(([id, v]) => { const f = document.getElementById(id); if (f) Object.entries(v).forEach(([n, val]) => { if (f.elements[n]) f.elements[n].value = val; }); });
+    if (focus) {
+      const f = document.getElementById(focus[0]), e = f && f.elements[focus[1]];
+      if (e) { e.focus({ preventScroll: true }); try { e.setSelectionRange(focus[2], focus[3]); } catch (_) { /* number inputs */ } }
+    }
+  }
 
   loaders.money = async function () {
     const uid = S.user.id;
@@ -26,39 +51,67 @@
   const rate = (cur) => parseFloat(S.settings[cur + '_thb_rate']);
   const topupOpen = (cur) => rate(cur) > 0 && !!S.settings.promptpay_id;
 
+  /* ---------- transactions as plain Thai sentences ---------- */
+  const TXS = {
+    quest_escrow: ['🔒', 'ล็อกรางวัลเควสต์ไว้'], quest_paid: ['📜', 'จ่ายรางวัลเควสต์ให้ผู้รับงาน'], quest_reward: ['🏆', 'ได้รางวัลจากเควสต์'], quest_refund: ['↩️', 'ได้ Gold ของเควสต์คืน'],
+    post_fee: ['📌', 'จ่ายค่าลงประกาศงาน'], exchange_in: ['🔄', 'แลกเครดิตจากแอปอื่นเป็น Gold'],
+    guild_contribute: ['🛡️', 'สมทบกองทุนกิลด์'], guild_refund: ['↩️', 'ได้เงินกองทุนคืนตอนปิดกิลด์'], guild_claim_paid: ['🩹', 'ได้เงินช่วยเหลือจากกองทุนกิลด์'],
+    topup_gold: ['🪙', 'เติม Gold'], topup_crystal: ['💎', 'เติม Crystal'], crystal_sent: ['🎁', 'ส่ง Crystal ให้คนอื่น'], crystal_received: ['🎁', 'ได้รับ Crystal'],
+    shop_buy: ['🛍️', 'ซื้อของในร้าน'], habit_gold: ['✅', 'ได้ Gold จากกิจวัตร'], food_buy: ['🍜', 'ซื้ออาหาร'],
+    card_pack: ['🃏', 'สุ่มการ์ดอาชีพ'], card_buy: ['🃏', 'ซื้อการ์ดอาชีพ'], card_dupe: ['♻️', 'ได้ Crystal คืนจากการ์ดซ้ำ']
+  };
   function txRow(t) {
     const g = Number(t.gold_delta), l = Number(t.locked_delta), c = Number(t.crystal_delta);
-    const amt = c ? (c > 0 ? '+' : '−') + num(Math.abs(c)) + ' C' : g ? (g > 0 ? '+' : '−') + num(Math.abs(g)) + ' G' : (l > 0 ? '+' : '−') + num(Math.abs(l)) + ' G ล็อก';
-    const color = c ? (c > 0 ? 'var(--crystal-ink)' : 'var(--danger-ink)') : g > 0 ? 'var(--teal-ink)' : g < 0 ? 'var(--danger-ink)' : 'var(--ink-muted)';
-    return `<div class="tx"><div style="flex:1;min-width:0"><div>${esc(TX[t.kind] || t.kind)}</div><div class="small muted">${ago(t.created_at)}${t.note ? ' · ' + esc(t.note) : ''}</div></div><span class="amt" style="color:${color}">${amt}</span></div>`;
+    const sign = (n) => (n > 0 ? '+' : '−') + num(Math.abs(n));
+    const amt = c ? sign(c) + ' C' : g ? sign(g) + ' G' : l ? sign(l) + ' G ล็อก' : '';
+    const cls = c ? (c > 0 ? 'up-c' : 'down') : g > 0 ? 'up' : g < 0 ? 'down' : 'flat';
+    const [icon, text] = TXS[t.kind] || ['•', TX[t.kind] || t.kind];
+    return `<li class="dw-tx"><span class="dw-tx-ico" aria-hidden="true">${icon}</span>
+      <div class="dw-tx-txt"><span>คุณ${esc(text)}</span><span class="small muted">${ago(t.created_at)}${t.note ? ' · “' + esc(t.note) + '”' : ''}</span></div>
+      <span class="dw-amt ${cls}">${amt}</span></li>`;
+  }
+  function txList() {
+    if (!S.tx.length) return `<div class="dw-empty"><span aria-hidden="true">📭</span><b>ยังไม่มีความเคลื่อนไหว</b><span class="small muted">ทำกิจวัตรแรกของวันเพื่อรับ Gold เหรียญแรกของคุณ</span>
+      <button class="btn primary" type="button" data-w="go-habits">ไปทำกิจวัตร</button></div>`;
+    const head = S.tx.slice(0, 6), rest = S.tx.slice(6);
+    return `<ul class="dw-txlist">${head.map(txRow).join('')}</ul>
+      ${rest.length ? `<details class="dw-more"><summary>ดูรายการก่อนหน้า (${rest.length})</summary><ul class="dw-txlist">${rest.map(txRow).join('')}</ul></details>` : ''}`;
   }
 
-  function renderWallet() {
-    const w = S.wallet, gr = rate('gold'), cr = rate('crystal'), p = S.profile;
+  function renderWallet() { keepForms($('view-wallet'), paintWallet); }
+  function paintWallet() {
+    const w = S.wallet, gr = rate('gold'), cr = rate('crystal');
     const openOrders = S.orders.filter((o) => ['pending', 'notified'].includes(o.status));
+    const locked = Number(w.gold_locked);
     $('view-wallet').innerHTML = `
-      <div class="section"><div class="card rules-card stack" style="margin-bottom:12px">
+      <div class="section"><div class="dw-hero">
+        <div class="dw-hero-head"><b>คลังสมบัติของฉัน</b><span class="dw-nowd">🔒 ถอนเป็นเงินจริงไม่ได้</span></div>
+        <div class="dw-bal">
+          <div class="dw-coin gold"><span class="dw-ico" aria-hidden="true">🪙</span><span class="dw-lbl">Gold</span>
+            <span class="dw-num">${num(w.gold)}</span><span class="dw-sub">ซื้ออาหาร ของ ลงประกาศงาน</span></div>
+          <div class="dw-coin crystal"><span class="dw-ico" aria-hidden="true">💎</span><span class="dw-lbl">Crystal</span>
+            <span class="dw-num">${num(w.crystal)}</span><span class="dw-sub">ของรุ่นจำกัด · ส่งให้คนอื่นได้</span></div>
+        </div>
+        ${locked ? `<span class="dw-locked">🔒 ล็อกไว้ในเควสต์ครอบครัว ${num(locked)} G (คืนเมื่อเควสต์ยกเลิก)</span>` : ''}
+        <div class="dw-actions">
+          <button class="btn primary" type="button" data-w="topup-gold" ${topupOpen('gold') ? '' : 'disabled'}>🪙 เติม Gold</button>
+          <button class="btn crystal" type="button" data-w="topup-crystal" ${topupOpen('crystal') ? '' : 'disabled'}>💎 เติม Crystal</button>
+          <button class="btn sec wide" type="button" data-w="send" ${Number(w.crystal) > 0 ? '' : 'disabled'}>🎁 ส่ง Crystal ให้เพื่อน</button>
+        </div>
+        ${Number(w.crystal) > 0 ? '' : '<span class="dw-why">ส่ง Crystal ได้เมื่อมี Crystal อย่างน้อย 1 C</span>'}
+        ${!topupOpen('gold') && !topupOpen('crystal') ? '<span class="dw-why">ยังไม่เปิดเติมเงิน — ทีมงานกำลังตั้งค่าพร้อมเพย์ · ทำกิจวัตรเพื่อรับ Gold ฟรีได้ทุกวัน</span>'
+          : `<span class="dw-why">${gr > 0 ? 'ราคาเติม 1 G = ' + gr + ' บาท' : 'ยังไม่เปิดขาย Gold'} · ${cr > 0 ? '1 C = ' + cr + ' บาท' : 'ยังไม่เปิดขาย Crystal'}</span>`}
+      </div></div>
+      <div class="section"><h2 class="dw-h">📒 ความเคลื่อนไหวล่าสุด</h2><div class="card dw-txcard">${txList()}</div></div>
+      ${openOrders.length ? `<div class="section"><h2 class="dw-h">⏳ คำสั่งเติมเงินที่ค้างอยู่</h2><div class="card" style="padding:4px 14px">${openOrders.map((o) => `<div class="tx" style="flex-wrap:wrap">
+        <div style="flex:1 1 180px;min-width:0"><b>${num(o.units)} ${o.currency === 'gold' ? 'G' : 'C'}</b> · ${baht(o.amount_thb)} บาท<div class="small muted">รหัส ${esc(o.ref_code)} · ${OSTATUS[o.status]} · ${ago(o.created_at)}</div></div>
+        ${o.status === 'pending' ? `<button class="btn action sm" data-order="${o.id}">ชำระ/แนบสลิป</button><button class="btn sec sm" data-ocancel="${o.id}">ยกเลิก</button>` : ''}</div>`).join('')}</div></div>` : ''}
+      <div class="section"><div class="card rules-card stack" style="gap:6px">
         <b>Gold ใช้ยังไง</b>
         <span class="small">① หาได้จากการทำกิจวัตรทุกวัน ไม่ต้องเติมเงิน</span>
         <span class="small">② ใช้ซื้ออาหาร ของในร้าน และลงประกาศงาน</span>
         <span class="small">③ Gold และ Crystal ถอนเป็นเงินสดไม่ได้ · ค่าจ้างเควสต์เป็นเงินบาท แยกจาก Gold</span>
-      </div><div class="grid" style="align-items:stretch">
-        <div class="balance">
-          <span class="small" style="color:var(--on-wood-muted)">Gold · เงินในแอป ใช้ซื้อทุกอย่าง ถอนไม่ได้</span>
-          <span class="big">${num(w.gold)} G</span>
-          <span class="small" style="color:var(--on-wood-muted)">${gr > 0 ? 'ราคาเติม 1 G = ' + gr + ' บาท' : 'ยังไม่เปิดขาย Gold'}</span>
-          <span class="small" style="color:var(--on-wood-muted)">${Number(w.gold_locked) ? 'ล็อกไว้ในเควสต์ครอบครัว ' + num(w.gold_locked) + ' G' : 'ใช้ลงประกาศงาน ซื้อของ อาหาร และมอบเควสต์ให้ลูก'}</span>
-          <div class="row" style="margin-top:8px"><button class="btn primary" data-w="topup-gold" ${topupOpen('gold') ? '' : 'disabled'}>เติม Gold</button></div>
-        </div>
-        <div class="balance" style="border-color:var(--crystal)">
-          <span class="small" style="color:var(--on-wood-muted)">Crystal · สกุลพิเศษ ซื้อของรุ่นจำกัด ให้คนอื่นได้ ถอนไม่ได้</span>
-          <span class="big" style="color:var(--crystal)">${num(w.crystal)} C</span>
-          <span class="small" style="color:var(--on-wood-muted)">${cr > 0 ? '1 C = ' + cr + ' บาท' : 'ยังไม่เปิดขาย Crystal'} · ใช้ซื้อของพิเศษรุ่นจำกัด</span>
-          <div class="row" style="margin-top:8px"><button class="btn primary" data-w="topup-crystal" ${topupOpen('crystal') ? '' : 'disabled'} style="background:var(--crystal)">เติม Crystal</button><button class="btn sec" data-w="send">ส่งให้คนอื่น</button></div>
-        </div>
-      </div>
-      ${!topupOpen('gold') && !topupOpen('crystal') ? '<p class="small muted" style="margin:0">ยังไม่เปิดเติมเงิน — ทีมงานกำลังตั้งค่าพร้อมเพย์</p>' : ''}
-      </div>
+      </div></div>
       ${(S.partners || []).length ? `<div class="section"><div class="card stack"><b>แลกเครดิตจากแอปอื่นเป็น Gold</b>
         <span class="small muted">เชื่อมบัญชีครั้งเดียว แล้วกดแลกจากในแอปนั้น · แลกเข้าได้ทางเดียว Gold แลกกลับไม่ได้</span>
         ${S.partners.map((x) => { const ln = S.xlinks[x.id] && S.xlinks[x.id].linked_at;
@@ -66,28 +119,28 @@
             <div class="small muted">${x.active ? `1 ${esc(x.unit_name)} = ${Number(x.gold_per_unit)} G · วันละไม่เกิน ${num(x.daily_cap_gold)} G` : 'เร็ว ๆ นี้'}${ln ? ' · <span style="color:var(--teal-ink)">เชื่อมแล้ว</span>' : ''}</div></div>
             ${x.active ? (ln ? `<button class="btn sec sm" data-xunlink="${x.id}">ยกเลิกเชื่อม</button>` : `<button class="btn action sm" data-xlink="${x.id}">สร้างรหัสเชื่อม</button>`) : ''}</div>`; }).join('')}
       </div></div>` : ''}
-      <div class="section"><form class="card stack" id="payoutForm"><b>รับค่าจ้างทางพร้อมเพย์</b>
-        <span class="small muted">ผู้จ้างจะเห็น QR ที่มียอดเงินเมื่องานของคุณเสร็จ เงินเข้าบัญชีคุณตรง ไม่ผ่านแอป · เห็นเฉพาะผู้จ้างงานที่คุณทำเสร็จ</span>
-        <div class="row" style="align-items:flex-end"><label class="f" style="flex:1 1 200px">เบอร์ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก<input name="pp" inputmode="numeric" autocomplete="off" value="${esc((S.priv && S.priv.promptpay_id) || '')}"></label>
-        <button class="btn sec" type="submit">บันทึก</button></div></form></div>
-      ${openOrders.length ? `<div class="section"><h2 style="font-size:17px">คำสั่งเติมเงินที่ค้างอยู่</h2><div class="card" style="padding:4px 14px">${openOrders.map((o) => `<div class="tx" style="flex-wrap:wrap">
-        <div style="flex:1 1 180px;min-width:0"><b>${num(o.units)} ${o.currency === 'gold' ? 'G' : 'C'}</b> · ${baht(o.amount_thb)} บาท<div class="small muted">รหัส ${esc(o.ref_code)} · ${OSTATUS[o.status]} · ${ago(o.created_at)}</div></div>
-        ${o.status === 'pending' ? `<button class="btn action sm" data-order="${o.id}">ชำระ/แนบสลิป</button><button class="btn sec sm" data-ocancel="${o.id}">ยกเลิก</button>` : ''}</div>`).join('')}</div></div>` : ''}
-      <div class="section"><div class="row between"><h2 style="font-size:17px">ร้านค้า Crystal</h2><span class="small muted">ของใช้ ของแต่งตัว ฉายา กรอบ และช่องเควสต์ส่วนตัว</span></div>
+      <div class="section"><div class="row between"><h2 class="dw-h">🛍️ ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>
         <div class="row small" style="gap:6px">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="tag" style="background:var(--parchment-200);color:var(--ink-muted);border:1px dashed var(--brass-600)" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
         <span class="small muted">ตอนนี้หาได้สูงสุดระดับอีปิก · ระดับเลเจนด์ขึ้นไปยังไม่เปิด</span>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${S.shop.filter((i) => i.active || S.myItems[i.id]).sort((a, b) => tier(a.tier).ord - tier(b.tier).ord || a.sort - b.sort).map((i) => {
           const own = S.myItems[i.id];
           const t = tier(i.tier);
+          const cur = i.currency === 'crystal' ? 'crystal' : 'gold', have = Number(w[cur]);
+          const soldOut = i.stock && i.sold >= i.stock, short = i.price && have < i.price;
+          const why = !own && i.active && i.price ? (soldOut ? 'ของหมดแล้ว' : short ? `${cur === 'crystal' ? 'Crystal' : 'Gold'} ไม่พอ (ขาด ${num(i.price - have)} ${cur === 'crystal' ? 'C' : 'G'})` : '') : '';
           return `<article class="card stack${t.glow ? ' tier-glow' : ''} tier-${esc(t.id)}" style="gap:6px;border-color:${own && own.equipped ? 'var(--teal-600)' : t.color};border-width:2px">
-            <div class="row between"><span class="row" style="gap:4px">${tierTag(i.tier)}<span class="tag" style="background:var(--parchment-200);color:var(--ink-soft)">${KIND[i.kind]}${i.slot ? ' · ' + i.slot : ''}</span></span>${i.kind === 'frame' && i.data && i.data.color ? `<span aria-hidden="true" style="width:18px;height:18px;border-radius:50%;border:3px solid ${esc(i.data.color)}"></span>` : ''}</div>
+            <div class="row between"><span class="row" style="gap:4px">${tierTag(i.tier)}<span class="tag" style="background:var(--parchment-200);color:var(--ink-soft)">${KIND[i.kind] || ''}${i.slot ? ' · ' + (SLOT[i.slot] || 'อื่น ๆ') : ''}</span></span>${i.kind === 'frame' && i.data && i.data.color ? `<span aria-hidden="true" style="width:18px;height:18px;border-radius:50%;border:3px solid ${esc(i.data.color)}"></span>` : ''}</div>
             <b>${esc(i.name)}</b><span class="small muted">${esc(i.description || '')}</span>
-            <div class="row between dash" style="margin-top:auto"><span><span class="gold" style="${i.currency === 'crystal' ? 'color:var(--crystal-ink)' : ''}">${i.price ? num(i.price) + (i.currency === 'crystal' ? ' C' : ' G') : 'รางวัล'}</span>${i.stock ? `<span class="small muted"> · เหลือ ${num(Math.max(0, i.stock - i.sold))}/${num(i.stock)}</span>` : ''}</span>
-              ${!own ? (i.active && i.price && !(i.stock && i.sold >= i.stock) ? `<button class="btn primary sm" data-buy="${i.id}">ซื้อ</button>` : '') : i.kind === 'boost' ? '<span class="small" style="color:var(--teal-ink)">ใช้งานอยู่</span>'
-                : `<button class="btn ${own.equipped ? 'sec' : 'action'} sm" data-equip="${i.id}" data-on="${own.equipped ? 0 : 1}">${own.equipped ? 'ถอด' : 'ใส่'}</button>`}</div></article>`;
+            <div class="row between dash" style="margin-top:auto"><span><span class="gold" style="${cur === 'crystal' ? 'color:var(--crystal-ink)' : ''}">${i.price ? num(i.price) + (cur === 'crystal' ? ' C' : ' G') : 'รางวัล'}</span>${i.stock ? `<span class="small muted"> · เหลือ ${num(Math.max(0, i.stock - i.sold))}/${num(i.stock)}</span>` : ''}</span>
+              ${!own ? (i.active && i.price ? `<button class="btn primary sm" data-buy="${i.id}" ${why ? 'disabled' : ''}>ซื้อ</button>` : '') : i.kind === 'boost' ? '<span class="small" style="color:var(--teal-ink)">ใช้งานอยู่</span>'
+                : `<button class="btn ${own.equipped ? 'sec' : 'action'} sm" data-equip="${i.id}" data-on="${own.equipped ? 0 : 1}">${own.equipped ? 'ถอด' : 'ใส่'}</button>`}</div>
+            ${why ? `<span class="dw-why dark">${why}</span>` : ''}</article>`;
         }).join('') || '<div class="empty">ร้านยังไม่เปิด</div>'}</div></div>
-      <div class="section"><h2 style="font-size:17px">ความเคลื่อนไหว</h2><div class="card" style="padding:4px 14px">${S.tx.length ? S.tx.map(txRow).join('') : '<div class="empty">ยังไม่มีรายการ</div>'}</div></div>
-      <div class="section"><details class="card"><summary style="cursor:pointer;font-weight:600">ระบบเงินทำงานอย่างไร</summary>
+      <div class="section"><form class="card stack" id="payoutForm"><b>รับค่าจ้างเควสต์ทางพร้อมเพย์</b>
+        <span class="small muted">ค่าจ้างงานเป็นเงินบาทที่ผู้จ้างโอนให้คุณตรง ไม่ผ่านแอป และไม่เกี่ยวกับ Gold/Crystal · ผู้จ้างเห็น QR ที่มียอดเงินเมื่องานของคุณเสร็จเท่านั้น</span>
+        <div class="row" style="align-items:flex-end"><label class="f" style="flex:1 1 200px">เบอร์ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก<input name="pp" inputmode="numeric" autocomplete="off" value="${esc((S.priv && S.priv.promptpay_id) || '')}"></label>
+        <button class="btn sec" type="submit">บันทึก</button></div></form></div>
+      <div class="section"><details class="card"><summary style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">ระบบเงินทำงานอย่างไร</summary>
         <ul class="small" style="margin:10px 0 0;padding-left:18px;display:flex;flex-direction:column;gap:6px">
           <li><b>Gold</b> เงินในแอป (คล้าย Robux) เติมด้วยพร้อมเพย์ ใช้ลงประกาศงาน ซื้อของ อาหาร และมอบเควสต์ให้ลูก · <b>ถอนไม่ได้</b></li>
           <li><b>Crystal</b> สกุลพิเศษ ใช้ซื้อของรุ่นจำกัด ส่งให้ลูกหลานหรือใครก็ได้ (วันละไม่เกิน ${num(S.settings.crystal_daily_transfer_max || 5000)} C) · <b>ถอนไม่ได้</b></li>
@@ -102,11 +155,11 @@
   function openTopup(cur) {
     const r = rate(cur), unit = cur === 'gold' ? 'G' : 'C', min = Number(S.settings.topup_min_thb || 20);
     const presets = cur === 'gold' ? [100, 500, 1000, 5000] : [50, 100, 300, 1000];
-    openSheet(cur === 'gold' ? 'เติม Gold' : 'เติม Crystal', `<form id="topupForm" class="stack">
+    openSheet(cur === 'gold' ? 'เติม Gold' : 'เติม Crystal', `<form id="topupForm" class="stack dsheet">
       <div class="row">${presets.map((n) => `<button type="button" class="pill" data-units="${n}">${num(n)} ${unit}</button>`).join('')}</div>
       <label class="f">จำนวน (${unit})<input name="units" type="number" min="1" step="1" required inputmode="numeric"></label>
-      <p class="small muted" id="topupNote" style="margin:0">1 ${unit} = ${r} บาท · ขั้นต่ำ ${min} บาท</p>
-      <p class="small" style="margin:0;color:var(--danger-ink)">${cur === 'crystal' ? 'Crystal ถอนเป็นเงินไม่ได้ ใช้ในร้านค้าหรือส่งให้คนอื่นเท่านั้น' : 'Gold ถอนเป็นเงินไม่ได้ ใช้จ้างงานและใช้จ่ายในแอปเท่านั้น'}</p>
+      <p class="small muted" id="topupNote" style="margin:0" aria-live="polite">1 ${unit} = ${r} บาท · ขั้นต่ำ ${min} บาท</p>
+      <p class="small" style="margin:0;color:var(--danger-ink)">${cur === 'crystal' ? 'Crystal ถอนเป็นเงินไม่ได้ ใช้ในร้านค้าหรือส่งให้คนอื่นเท่านั้น' : 'Gold ถอนเป็นเงินไม่ได้ ใช้ซื้อของ อาหาร และลงประกาศงานในแอปเท่านั้น · ค่าจ้างงานจ่ายเป็นเงินบาทแยกต่างหาก'}</p>
       <button class="btn primary" type="submit">สร้าง QR พร้อมเพย์</button></form>`);
     const f = $('topupForm');
     const upd = () => { const u = Number(f.elements.units.value || 0); $('topupNote').textContent = u ? `ต้องโอน ${baht(Math.round(u * r * 100) / 100)} บาท` : `1 ${unit} = ${r} บาท · ขั้นต่ำ ${min} บาท`; };
@@ -114,9 +167,11 @@
     f.addEventListener('click', (e) => { const b = e.target.closest('[data-units]'); if (b) { f.elements.units.value = b.dataset.units; upd(); } });
     f.onsubmit = async (ev) => {
       ev.preventDefault();
-      const { data, error } = await sb.rpc('create_topup', { p_currency: cur, p_units: Number(f.elements.units.value) });
-      if (error) return toast(App.errText(error), true);
-      refresh(['money']); showPay(data);
+      await busy(ev.submitter, async () => {
+        const { data, error } = await sb.rpc('create_topup', { p_currency: cur, p_units: Number(f.elements.units.value) });
+        if (error) return toast(App.errText(error), true);
+        refresh(['money']); showPay(data);
+      });
     };
   }
   function showPay(o) {
@@ -128,7 +183,7 @@
       <span>รับ ${num(o.units)} ${unit} · รหัสอ้างอิง <b style="font-family:var(--font-rpg);letter-spacing:.08em">${esc(o.ref_code)}</b></span>
       <span class="small muted">พร้อมเพย์ ${esc(pp)}${name ? ' · ' + esc(name) : ''} — ตรวจชื่อบัญชีให้ตรงก่อนโอน · โอนตามยอดนี้พอดี ใส่รหัสอ้างอิงในบันทึกช่วยให้ตรวจเร็วขึ้น</span>
     </div>
-    <form id="slipForm" class="stack" style="margin-top:14px">
+    <form id="slipForm" class="stack dsheet" style="margin-top:14px">
       <label class="f">แนบสลิปการโอน<input name="slip" type="file" accept="image/*" required></label>
       <button class="btn primary" type="submit" id="slipBtn">แจ้งโอนแล้ว</button>
       <span class="small muted">ทีมการเงินตรวจแล้วเติมให้ จะมีแจ้งเตือนเมื่อสำเร็จ · คำสั่งที่ไม่ชำระใน 2 วันจะยกเลิกอัตโนมัติ</span></form>`);
@@ -143,19 +198,47 @@
     };
   }
 
-  /* ---------- send Crystal ---------- */
-  function openSendCrystal(to) {
-    openSheet('ส่ง Crystal', `<form id="sendForm" class="stack">
-      <label class="f">ชื่อผู้ใช้ผู้รับ<input name="to" required pattern="[A-Za-z0-9_]{3,20}" autocomplete="off" value="${esc(to || '')}"></label>
-      <label class="f">จำนวน (C) — มีอยู่ ${num(S.wallet.crystal)} C<input name="amt" type="number" min="1" step="1" required inputmode="numeric"></label>
-      <label class="f">ข้อความถึงผู้รับ (ไม่บังคับ)<input name="note" maxlength="120" placeholder="เช่น ค่าขนมจากปู่"></label>
-      <span class="small muted">ส่งแล้วเรียกคืนไม่ได้ · วันละไม่เกิน ${num(S.settings.crystal_daily_transfer_max || 5000)} C</span>
-      <button class="btn primary" type="submit">ส่ง Crystal</button></form>`);
-    $('sendForm').onsubmit = async (ev) => {
-      ev.preventDefault(); const f = ev.target;
-      if (!confirm(`ส่ง ${num(f.elements.amt.value)} C ให้ @${f.elements.to.value.trim()}?`)) return;
-      const ok = await rpc('transfer_crystal', { p_to_username: f.elements.to.value.trim(), p_amount: Number(f.elements.amt.value), p_note: f.elements.note.value.trim() || null }, 'ส่ง Crystal แล้ว');
-      if (ok) closeSheet();
+  /* ---------- send Crystal (Gold can't be sent to other players) ---------- */
+  function openSendCrystal(to, pre) {
+    pre = pre || {};
+    const have = Number(S.wallet.crystal), max = Number(S.settings.crystal_daily_transfer_max || 5000);
+    const presets = [10, 50, 100, 500];
+    openSheet('ส่ง Crystal ให้เพื่อน', `<form id="sendForm" class="stack dsheet" novalidate>
+      <div class="dw-have"><span aria-hidden="true">💎</span> คุณมี <b>${num(have)} C</b></div>
+      <label class="f">ชื่อผู้ใช้ของผู้รับ<input name="to" required pattern="[A-Za-z0-9_]{3,20}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="เช่น somchai_99" value="${esc(pre.to || to || '')}"></label>
+      <div class="stack" style="gap:6px"><span class="small" style="color:var(--ink-soft)">จำนวนที่จะส่ง</span>
+        <div class="row">${presets.map((n) => `<button type="button" class="pill" data-amt="${n}" ${n > have ? 'disabled' : ''}>${num(n)} C</button>`).join('')}</div></div>
+      <label class="f">จำนวน (C)<input name="amt" type="number" min="1" step="1" required inputmode="numeric" value="${esc(pre.amt || '')}"></label>
+      <div class="dw-after" id="sendAfter" aria-live="polite"></div>
+      <label class="f">ข้อความถึงผู้รับ (ไม่บังคับ)<input name="note" maxlength="120" placeholder="เช่น ค่าขนมจากปู่" value="${esc(pre.note || '')}"></label>
+      <span class="small muted">ส่งได้เฉพาะ Crystal (Gold ส่งต่อไม่ได้) · ส่งแล้วเรียกคืนไม่ได้ · วันละไม่เกิน ${num(max)} C</span>
+      <button class="btn primary" type="submit" id="sendBtn">ส่ง Crystal</button></form>`);
+    const f = $('sendForm');
+    const check = () => {
+      const a = Math.floor(Number(f.elements.amt.value || 0)), u = f.elements.to.value.trim();
+      let msg = '', bad = true;
+      if (!u) msg = 'ใส่ชื่อผู้ใช้ของผู้รับ';
+      else if (!/^[A-Za-z0-9_]{3,20}$/.test(u)) msg = 'ชื่อผู้ใช้ใช้ได้แค่ a–z, 0–9 และ _ ยาว 3–20 ตัว';
+      else if (S.profile && u.toLowerCase() === String(S.profile.username || '').toLowerCase()) msg = 'ส่งให้ตัวเองไม่ได้';
+      else if (!a || a < 1) msg = 'เลือกหรือพิมพ์จำนวน Crystal';
+      else if (a > have) msg = `Crystal ไม่พอ — ขาดอีก ${num(a - have)} C`;
+      else if (a > max) msg = `เกินวงเงินส่งต่อวัน (${num(max)} C)`;
+      else bad = false;
+      $('sendAfter').innerHTML = bad ? `<span class="dw-warn">${esc(msg)}</span>` : `หลังส่งคุณจะเหลือ <b>${num(have - a)} C</b>`;
+      $('sendBtn').disabled = bad;
+      return !bad;
+    };
+    f.addEventListener('input', check);
+    f.addEventListener('click', (e) => { const b = e.target.closest('[data-amt]'); if (b) { f.elements.amt.value = b.dataset.amt; check(); } });
+    check();
+    f.onsubmit = async (ev) => {
+      ev.preventDefault(); if (!check()) return;
+      const v = { to: f.elements.to.value.trim(), amt: Math.floor(Number(f.elements.amt.value)), note: f.elements.note.value.trim() };
+      const btn = ev.submitter || $('sendBtn');
+      const yes = await ask({ title: `ส่ง ${num(v.amt)} Crystal ให้ @${v.to}?`, body: `ส่งแล้วเรียกคืนไม่ได้ · หลังส่งคุณจะเหลือ ${num(have - v.amt)} C`, cost: { crystal: v.amt }, ok: 'ส่งเลย' });
+      if (!yes) { if (!$('sendForm')) openSendCrystal(v.to, v); return; }
+      const ok = await busy(btn, () => rpc('transfer_crystal', { p_to_username: v.to, p_amount: v.amt, p_note: v.note || null }, `ส่ง ${num(v.amt)} C ให้ @${v.to} แล้ว`));
+      if (ok) { if ($('sendForm')) closeSheet(); } else if (!$('sendForm')) openSendCrystal(v.to, v);
     };
   }
 
@@ -170,9 +253,14 @@
     if (w === 'topup-gold') openTopup('gold');
     if (w === 'topup-crystal') openTopup('crystal');
     if (w === 'send') openSendCrystal();
+    if (w === 'go-habits') { App.setTab('board'); if (App.setQsub) App.setQsub('plan'); return; }
     if (b.dataset.xlink) {
-      const x = S.partners.find((p) => p.id === b.dataset.xlink);
-      const { data, error } = await sb.rpc('create_link_code', { p_partner: x.id });
+      const x = (S.partners || []).find((p) => p.id === b.dataset.xlink);
+      if (!x) return toast('ไม่พบแอปนี้แล้ว ลองรีเฟรชหน้า', true);
+      if (b.getAttribute('aria-busy')) return;
+      let res;
+      try { res = await busy(b, () => sb.rpc('create_link_code', { p_partner: x.id })); } catch (e) { return toast(App.errText(e), true); }
+      const { data, error } = res;
       if (error) return toast(App.errText(error), true);
       openSheet('เชื่อมบัญชี ' + x.name, `<div class="stack" style="align-items:center;text-align:center">
         <span>เปิดแอป ${esc(x.name)} ไปที่ "แลกเป็น Gold ของ Real-life Quest" แล้วกรอกรหัสนี้</span>
@@ -182,11 +270,17 @@
       $('copyCode').onclick = () => navigator.clipboard && navigator.clipboard.writeText(data).then(() => toast('คัดลอกแล้ว'));
       return;
     }
-    if (b.dataset.xunlink && confirm('ยกเลิกการเชื่อมบัญชี? ต้องสร้างรหัสใหม่ถ้าจะแลกอีก')) { await rpc('unlink_partner', { p_partner: b.dataset.xunlink }, 'ยกเลิกเชื่อมแล้ว'); return; }
+    if (b.dataset.xunlink) { if (await ask({ title: 'ยกเลิกการเชื่อมบัญชี?', body: 'ต้องสร้างรหัสใหม่ถ้าจะแลกอีก', ok: 'ยกเลิกเชื่อม', danger: true })) await busy(b, () => rpc('unlink_partner', { p_partner: b.dataset.xunlink }, 'ยกเลิกเชื่อมแล้ว')); return; }
     if (b.dataset.order) { const o = S.orders.find((x) => x.id === b.dataset.order); if (o) showPay(o); }
-    if (b.dataset.ocancel && confirm('ยกเลิกคำสั่งเติมเงินนี้?')) await rpc('cancel_topup', { p_order: b.dataset.ocancel }, 'ยกเลิกแล้ว');
-    if (b.dataset.buy) { const i = S.shop.find((x) => x.id === b.dataset.buy); if (i && confirm(`ซื้อ ${i.name} ราคา ${num(i.price)} ${i.currency === 'crystal' ? 'Crystal' : 'Gold'}?`)) { b.disabled = true; await rpc('buy_item', { p_item: i.id }, 'ซื้อแล้ว'); } }
-    if (b.dataset.equip) { b.disabled = true; await rpc('equip_item', { p_item: b.dataset.equip, p_on: b.dataset.on === '1' }, b.dataset.on === '1' ? 'ใส่แล้ว' : 'ถอดแล้ว'); }
+    if (b.dataset.ocancel) { if (await ask({ title: 'ยกเลิกคำสั่งเติมเงินนี้?', body: 'ถ้าโอนเงินไปแล้ว อย่ายกเลิก ให้แนบสลิปแทน', ok: 'ยกเลิกคำสั่ง', danger: true })) await busy(b, () => rpc('cancel_topup', { p_order: b.dataset.ocancel }, 'ยกเลิกแล้ว')); return; }
+    if (b.dataset.buy) {
+      const i = S.shop.find((x) => x.id === b.dataset.buy); if (!i) return;
+      const cur = i.currency === 'crystal' ? 'crystal' : 'gold', unit = cur === 'crystal' ? 'C' : 'G', after = Number(S.wallet[cur]) - Number(i.price);
+      const yes = await ask({ title: `ซื้อ ${i.name}?`, body: `${KIND[i.kind] || ''}${i.description ? ' · ' + i.description : ''} · หลังซื้อเหลือ ${num(after)} ${unit}`, cost: { [cur]: Number(i.price) }, ok: 'ซื้อเลย' });
+      if (yes) await busy(b, () => rpc('buy_item', { p_item: i.id }, `ได้ ${i.name} แล้ว!`));
+      return;
+    }
+    if (b.dataset.equip) await busy(b, () => rpc('equip_item', { p_item: b.dataset.equip, p_on: b.dataset.on === '1' }, b.dataset.on === '1' ? 'ใส่แล้ว' : 'ถอดแล้ว'));
   });
 
   Object.assign(App, { openSendCrystal, openTopup });

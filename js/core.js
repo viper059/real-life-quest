@@ -250,9 +250,36 @@
     $('hGold').textContent = num(w.gold); $('hCrystal').textContent = num(w.crystal);
     $('bellCount').textContent = S.unread > 9 ? '9+' : S.unread; $('bellCount').classList.toggle('hidden', !S.unread);
     $('adminLink').classList.toggle('hidden', !S.isStaff);
-    renderKycBanner();
+    renderKycBanner(); navBadges();
     for (const r of renderers) { try { r(); } catch (e) { console.error(e); } }
     if (S.openQuest && App.refreshQuestSheet) App.refreshQuestSheet();
+  }
+
+  // Red dots on the bottom nav / "วันนี้" button for things waiting for the player — only from data already in S.
+  function rewardsWaiting() {
+    const D = S.day, M = S.month; let n = 0;
+    if (D) {
+      if (D.chest_ready && !D.chest_claimed) n++;
+      n += (D.dailies || []).filter((q) => !q.claimed && q.progress >= q.target).length;
+    }
+    if (M) {
+      n += (M.templates || []).filter((q) => !q.claimed && q.progress >= q.target).length;
+      n += (M.track || []).filter((t) => !t.claimed && M.claimed >= t.step).length;
+    }
+    return n;
+  }
+  function navDot(btn, n, label) {
+    if (!btn) return;
+    let d = btn.querySelector('.nav-dot');
+    if (!d) { d = document.createElement('span'); d.className = 'nav-dot hidden'; btn.appendChild(d); }
+    d.classList.toggle('hidden', !n); d.textContent = n ? (n > 9 ? '9+' : String(n)) : '';
+    if (n) d.setAttribute('aria-label', label); else d.removeAttribute('aria-label');
+  }
+  function navBadges() {
+    const r = rewardsWaiting(), pts = (S.profile && Number(S.profile.stat_points)) || 0;
+    navDot(document.querySelector('nav.tabs button[data-tab="board"]'), r, r + ' รางวัลรอรับ');
+    navDot(document.querySelector('[data-qsub="plan"]'), r, r + ' รางวัลรอรับ');
+    navDot(document.querySelector('nav.tabs button[data-tab="char"]'), pts, pts + ' แต้มสเตตัสรออัป');
   }
 
   function renderKycBanner() {
@@ -276,6 +303,7 @@
   }
   function setQsub(sub) {
     S.qsub = sub;
+    $('view-board').classList.toggle('in-sub', sub === 'plan' && S.psub !== 'day' && S.psub !== 'habit');
     document.querySelectorAll('[data-qsub]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.qsub === sub));
     ['board', 'mine', 'plan', 'monster'].forEach((s) => $('qsub-' + s).classList.toggle('hidden', s !== sub));
     renderKycBanner();
@@ -290,7 +318,7 @@
       return;
     }
     if (h.startsWith('quest-')) { setTab('board'); App.openQuestSheet && App.openQuestSheet(h.slice(6)); }
-    else if (h === 'plan') { setTab('board'); setQsub('plan'); }
+    else if (h === 'plan') { setTab('board'); S.psub = 'day'; setQsub('plan'); }
     else if (h === 'monster') { setTab('board'); setQsub('monster'); }
     else if (h === 'career') { setTab('char'); setTimeout(() => { const el = $('careerSection'); if (el && el.scrollIntoView) el.scrollIntoView(); }, 100); }
     else if (['board', 'char', 'deck', 'guild', 'wallet'].includes(h)) setTab(h);
@@ -300,34 +328,129 @@
   document.querySelectorAll('[data-qsub]').forEach((b) => { b.onclick = () => setQsub(b.dataset.qsub); });
 
   /* ---------- sheet ---------- */
+  // History rules: every open sheet / ask dialog owns ONE history entry so the phone's Back button closes it.
+  // Our own history.back() calls are queued one at a time (goBack) — two back() calls fired together could
+  // be merged by the browser and leave an orphan entry, which made Back do "nothing" once.
   let sheetOnClose = null;
+  let sheetPushed = false, pendingBack = 0;
+  const push = () => { try { history.pushState({ rlqSheet: 1 }, '', location.href); return true; } catch (_) { return false; } };
+  function goBack() { pendingBack++; if (pendingBack === 1) { try { history.back(); } catch (_) { pendingBack = 0; } } }
   function openSheet(title, html, onClose) {
     $('sheetTitle').textContent = title; $('sheetBody').innerHTML = html;
     // give the sheet its own history entry so the phone's Back button closes it instead of leaving the app
-    if ($('sheet').classList.contains('hidden') && !sheetPushed && !pendingBack) { try { history.pushState({ rlqSheet: 1 }, '', location.href); sheetPushed = true; } catch (_) { /* ignore */ } }
+    if ($('sheet').classList.contains('hidden') && !sheetPushed && !pendingBack) sheetPushed = push();
     $('sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden';
     sheetOnClose = onClose || null;
   }
-  let sheetPushed = false, pendingBack = 0;
   function closeSheet(fromPop) {
-    $('sheet').classList.add('hidden'); document.body.style.overflow = '';
+    $('sheet').classList.add('hidden'); if (!askOpen) document.body.style.overflow = '';
     S.openQuest = null; if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
     if (location.hash.startsWith('#quest-')) history.replaceState(null, '', location.pathname + location.search);
-    if (sheetPushed) { sheetPushed = false; if (fromPop !== true) { try { pendingBack++; history.back(); } catch (_) { /* ignore */ } } }
+    if (sheetPushed) { sheetPushed = false; if (fromPop !== true) goBack(); }
   }
   window.addEventListener('popstate', () => {
-    if (pendingBack > 0) { // our own history.back() finished; if a new sheet opened meanwhile, give it an entry now
+    if (pendingBack > 0) { // our own history.back() finished
       pendingBack--;
+      if (pendingBack > 0) { try { history.back(); } catch (_) { pendingBack = 0; } return; } // next queued back
       // landed back on a page entry that still carries a quest link (opened from a link): drop it so it can't re-open the sheet
       if (location.hash.startsWith('#quest-')) history.replaceState(history.state, '', location.pathname + location.search);
-      if (!pendingBack && !$('sheet').classList.contains('hidden') && !sheetPushed) { try { history.pushState({ rlqSheet: 1 }, '', location.href); sheetPushed = true; } catch (_) { /* ignore */ } }
+      // a sheet / dialog opened while we were going back: give it its entry now (sheet first, dialog on top)
+      if (!$('sheet').classList.contains('hidden') && !sheetPushed) sheetPushed = push();
+      if (askOpen && !askPushed) askPushed = push();
       return;
     }
+    if (askOpen) { askDone(false, true); return; } // Back closes the top-most layer only
     if (!$('sheet').classList.contains('hidden')) closeSheet(true);
   });
   $('sheetClose').onclick = closeSheet;
   $('sheet').addEventListener('click', (e) => { if (e.target.id === 'sheet') closeSheet(); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('sheet').classList.contains('hidden')) closeSheet(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !askOpen && !$('sheet').classList.contains('hidden')) closeSheet(); });
+
+  /* ---------- App.ask: shared confirm dialog (bottom sheet) ----------
+   * App.ask({ title, body, cost: { gold, crystal }, ok, danger }) -> Promise<boolean>
+   *   title   string   question in the heading, e.g. 'ซื้อข้าวกะเพรา?'            (default 'ยืนยันไหม?')
+   *   body    string   optional plain text under the title (escaped; \n = new line)
+   *   cost    object   optional { gold, crystal } numbers > 0 are shown with coin icons, plus what is left after.
+   *                    If App.S.wallet can't cover it, a "ไม่พอ" note shows and the confirm button is disabled.
+   *   ok      string   confirm button label                                        (default 'ยืนยัน')
+   *   danger  boolean  red confirm button + focus starts on 'ยกเลิก' (for destructive actions)
+   * Resolves true only when the player taps the confirm button; false on ยกเลิก / backdrop / Esc / phone Back.
+   * Safe to call while a sheet is open (it stacks on top; Back closes the dialog first). Calling it again while
+   * one is open resolves the earlier one with false. Never rejects.
+   */
+  let askOpen = false, askPushed = false, askResolve = null, askReturn = null;
+  const coinIco = (k) => k === 'g' ? '<span class="coin-ico g" aria-hidden="true">G</span>'
+    : '<span class="coin-ico c" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 6-7 12-7-12z"/></svg></span>';
+  function askEl() {
+    let el = $('askDlg'); if (el) return el;
+    el = document.createElement('div'); el.id = 'askDlg'; el.className = 'ask hidden';
+    el.innerHTML = `<div class="ask-in" tabindex="-1" role="alertdialog" aria-modal="true" aria-labelledby="askTitle" aria-describedby="askBody">
+      <div class="ask-grip" aria-hidden="true"></div><h2 id="askTitle"></h2><div id="askBody" class="ask-body"></div><div id="askCost"></div>
+      <div class="ask-btns"><button class="btn primary" id="askOk" type="button">ยืนยัน</button><button class="btn sec" id="askNo" type="button">ยกเลิก</button></div></div>`;
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => { if (e.target === el) { askDone(false); return; } if (!e.target.closest('button,[href],input,select,textarea')) el.querySelector('.ask-in').focus({ preventScroll: true }); });
+    el.querySelector('#askOk').onclick = () => askDone(true);
+    el.querySelector('#askNo').onclick = () => askDone(false);
+    return el;
+  }
+  // keys handled at document level while the dialog is open, so they still work after focus drops to <body>
+  document.addEventListener('keydown', (e) => {
+    if (!askOpen) return;
+    const el = $('askDlg');
+    if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); askDone(false); return; }
+    if (e.key !== 'Tab') return; // focus trap
+    const f = [...el.querySelectorAll('button:not(:disabled),[href],input,select,textarea')];
+    if (!f.length) { e.preventDefault(); el.querySelector('.ask-in').focus(); return; }
+    const first = f[0], last = f[f.length - 1], a = document.activeElement;
+    if (!el.contains(a) || a === el.querySelector('.ask-in')) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+    else if (e.shiftKey && a === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && a === last) { e.preventDefault(); first.focus(); }
+  }, true);
+  // clicking plain text inside the dialog must not drop focus to <body>
+  document.addEventListener('focusin', (e) => { if (askOpen && !$('askDlg').contains(e.target)) $('askDlg').querySelector('.ask-in').focus(); });
+  let inerted = [];
+  function setInert(on) {
+    if (on) {
+      inerted = [...document.body.children].filter((x) => x.id !== 'askDlg' && x.id !== 'toast' && !x.inert && x.tagName !== 'SCRIPT');
+      inerted.forEach((x) => { x.inert = true; x.setAttribute('aria-hidden', 'true'); });
+    } else { inerted.forEach((x) => { x.inert = false; x.removeAttribute('aria-hidden'); }); inerted = []; }
+  }
+  function askDone(val, fromPop) {
+    if (!askOpen) return;
+    askOpen = false;
+    const el = $('askDlg'); el.classList.add('hidden'); setInert(false);
+    if ($('sheet').classList.contains('hidden')) document.body.style.overflow = '';
+    const r = askResolve; askResolve = null;
+    if (askPushed) { askPushed = false; if (fromPop !== true) goBack(); }
+    const back = askReturn; askReturn = null;
+    if (back && back.isConnected && back.focus) { try { back.focus({ preventScroll: true }); } catch (_) { /* ignore */ } }
+    if (r) r(!!val);
+  }
+  function ask(o) {
+    o = o || {};
+    if (askOpen) askDone(false);
+    const el = askEl(), w = S.wallet || {};
+    $('askTitle').textContent = o.title || 'ยืนยันไหม?';
+    $('askBody').innerHTML = o.body ? esc(o.body).replace(/\n/g, '<br>') : '';
+    $('askBody').classList.toggle('hidden', !o.body);
+    const c = o.cost || {}, g = Number(c.gold) || 0, cr = Number(c.crystal) || 0;
+    const short = [];
+    if (g > 0 && w.gold != null && Number(w.gold) < g) short.push('Gold');
+    if (cr > 0 && w.crystal != null && Number(w.crystal) < cr) short.push('Crystal');
+    const line = (k, n, have) => `<span class="ask-coin">${coinIco(k)}<b>${num(n)}</b>${have != null ? `<span class="small">มี ${num(have)}</span>` : ''}</span>`;
+    $('askCost').innerHTML = g > 0 || cr > 0 ? `<div class="ask-cost"><span class="small">ใช้</span>${g > 0 ? line('g', g, w.gold) : ''}${cr > 0 ? line('c', cr, w.crystal) : ''}</div>
+      ${short.length ? `<p class="ask-short" role="alert">${short.join(' และ ')} ไม่พอ — เติมได้ที่แท็บกระเป๋า</p>` : ''}` : '';
+    const okB = $('askOk'), noB = $('askNo');
+    okB.textContent = o.ok || 'ยืนยัน';
+    okB.className = 'btn ' + (o.danger ? 'danger' : 'primary');
+    okB.disabled = short.length > 0;
+    askReturn = document.activeElement;
+    el.classList.remove('hidden'); document.body.style.overflow = 'hidden';
+    askOpen = true; setInert(true);
+    if (!askPushed && !pendingBack) askPushed = push();
+    setTimeout(() => { (o.danger || okB.disabled ? noB : okB).focus(); }, 30);
+    return new Promise((res) => { askResolve = res; });
+  }
 
   /* ---------- notifications + push ---------- */
   // Short game-style chime for mission notifications while the app is open (browsers allow audio only after a first tap).
@@ -470,7 +593,7 @@
     finally { $('authSubmit').disabled = false; }
   };
   $('showPw').onchange = (e) => { $('authPassword').type = e.target.checked ? 'text' : 'password'; };
-  $('signOut').onclick = $('signOut2').onclick = () => { if (confirm('ออกจากระบบใช่ไหม?')) sb.auth.signOut(); };
+  $('signOut').onclick = $('signOut2').onclick = async () => { if (await ask({ title: 'ออกจากระบบ?', body: 'กลับมาเล่นต่อได้ทุกเมื่อ', ok: 'ออกจากระบบ', danger: true })) sb.auth.signOut(); };
   $('hPortrait').onclick = () => setTab('char');
 
   $('forgotLink').onclick = async () => {
@@ -598,7 +721,7 @@
 
   window.App = {
     sb, S, CATS, RANKS, RANK_LABEL, TX, $, esc, num, ago, when, hours, rating, toast, errText, rpc, refresh, render,
-    pop, loaders, renderers, setTab, setQsub, openSheet, closeSheet, route, distanceKm, geolocate, parseMapsLink, mapsUrl, navUrl,
-    upload, signedUrl, promptpayPayload, qrSvg, boot, enablePush, tier, tierTag
+    pop, loaders, renderers, navBadges, setTab, setQsub, openSheet, closeSheet, route, distanceKm, geolocate, parseMapsLink, mapsUrl, navUrl,
+    upload, signedUrl, promptpayPayload, qrSvg, boot, enablePush, tier, tierTag, ask
   };
 })();

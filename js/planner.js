@@ -16,67 +16,117 @@
   const check = (done, label) => `<span class="check${done ? ' done' : ''}" aria-hidden="true">${done ? '✓' : ''}</span>`;
   const bar = (p, t, color) => `<div class="bar" style="flex:1"><div style="width:${t ? Math.min(100, Math.round(p / t * 100)) : 0}%;background:${color || 'var(--teal-600)'}"></div></div>`;
 
-  function dayView(D) {
-    const lvPct = Math.round((D.exp - D.level_start_exp) / Math.max(1, D.next_level_exp - D.level_start_exp) * 100);
-    const slots = D.tier.personal_slots + (D.extra_personal_slots || 0), used = D.personal.length;
-    const fresh = D.exp === 0 && !D.streak;
-    return `${fresh ? `<div class="card hello stack" style="margin-bottom:12px"><b style="font-family:var(--font-display);font-size:18px">ยินดีต้อนรับนักผจญภัย! 🌟</b><span>เริ่มง่ายๆ แค่ดื่มน้ำ 1 แก้ว หรือกินข้าวเช้า ก็ได้ EXP และ Gold แล้ว เอา Gold ไปซื้อของกินอร่อยๆ ได้ที่ร้านอาหาร</span><div class="row"><button class="btn primary" data-gohabits="1" type="button">เริ่มทำกิจวัตรแรก</button><button class="btn sec" data-psub="food" type="button">🍜 ดูร้านอาหาร</button></div></div>` : ''}<div class="grid" style="align-items:start">
-      <div class="card wood stack">
-        <div class="row between"><b style="font-family:var(--font-display);font-size:17px">วันนี้</b><span class="small" style="color:var(--on-wood-muted)">${new Date(D.day).toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'short' })}</span></div>
-        <div class="row between small" style="color:var(--on-wood-muted)"><span>Lv.${D.level} → ${D.level + 1}</span><span>${num(D.exp - D.level_start_exp)} / ${num(D.next_level_exp - D.level_start_exp)} EXP</span></div>
-        <div class="bar dark"><div style="width:${lvPct}%;background:var(--exp)"></div></div>
-        <div class="row between"><span>ต่อเนื่อง <b style="font-family:var(--font-rpg);color:var(--gold-500);font-size:20px">${D.streak}</b> วัน</span>
-          <button class="btn primary${D.chest_ready ? ' chest-ready' : ''}" data-p="chest" ${D.chest_ready ? '' : 'disabled'}>${D.chest_claimed ? 'เปิดหีบวันนี้แล้ว' : `เปิดหีบ +${D.chest_exp} EXP`}</button></div>
-        <span class="small" style="color:var(--on-wood-muted)">ทำภารกิจรายวันครบทุกช่อง + เป้าหมายส่วนตัวรายวันครบ → เปิดหีบได้ · ต่อเนื่องทุกวันได้โบนัสเพิ่มสูงสุด +50%</span>
-      </div>
-      <div class="card stack"><div class="row between"><h2 style="font-size:16px">ภารกิจรายวัน (เปิดหีบ)</h2><span class="small muted">${D.dailies.length} ช่อง (Lv.${D.level})</span></div>
-        ${D.dailies.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target)} ${q.progress}/${q.target}</div></div>
-          ${q.claimed ? `<span class="small muted">+${q.exp}</span>` : `<button class="btn ${q.progress >= q.target ? 'action' : 'sec'} sm" data-p="daily" data-id="${q.id}" ${q.progress >= q.target ? '' : 'disabled'}>รับ +${q.exp}</button>`}</div>`).join('')}
-        <span class="small muted">เลเวลสูงขึ้นปลดช่องภารกิจเพิ่ม · รีเซ็ตเที่ยงคืน (เวลาไทย)</span></div>
-      <div class="card stack"><div class="row between"><h2 style="font-size:16px">เป้าหมายส่วนตัว</h2><span class="small muted">${used}/${slots} ช่อง · EXP วันนี้ ${D.personal_exp_today}/${D.personal_cap}</span></div>
-        ${D.personal.length ? D.personal.map((q) => `<div class="tx">${check(q.done)}<div style="flex:1;min-width:0"><div>${esc(q.title)} <span class="small muted">${REPEAT[q.repeat]}</span></div>
-          <div class="row small muted">${bar(q.progress, q.target, 'var(--exp)')} ${q.progress}/${q.target}${q.unit ? ' ' + esc(q.unit) : ''}${q.verify_status === 'pending' ? ' · รอผู้ปกครองรับรอง' : q.verify_status === 'verified' ? ' · รับรองแล้ว ×2' : ''}</div></div>
-          ${q.done ? `<span class="small muted">+${q.exp}</span>` : `<button class="btn action sm" data-p="log" data-id="${q.id}" aria-label="บันทึกความคืบหน้า ${esc(q.title)}">+1</button>`}</div>`).join('')
-          : '<div class="empty">ยังไม่มีเป้าหมาย — เพิ่มที่แท็บ "ส่วนตัว"</div>'}
-        <span class="small muted">EXP จากเป้าหมายส่วนตัวมีเพดานต่อวัน เพื่อให้เลเวลมาจากงานจริงเป็นหลัก</span></div>
+  const partOfDay = () => {
+    const hr = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Bangkok' }));
+    return hr < 11 ? 'อรุณสวัสดิ์' : hr < 16 ? 'สวัสดีตอนบ่าย' : hr < 19 ? 'สวัสดีตอนเย็น' : 'ราตรีสวัสดิ์';
+  };
+  const playerName = () => (S.profile && (S.profile.display_name || S.profile.username)) || 'นักผจญภัย';
+  // one-tap habits: no photo / GPS / check-in needed
+  const easyHabits = (H) => (H ? H.habits.filter((h) => (!h.verify || h.verify === 'none' || h.verify === 'tap') && h.grp !== 'student' && h.grp !== 'worker') : []);
+  // today's checklist = the chest requirements (daily missions + daily personal goals)
+  function todayGoals(D) {
+    const items = D.dailies.map((q) => ({ done: q.claimed || q.progress >= q.target }))
+      .concat(D.personal.filter((q) => q.repeat === 'daily').map((q) => ({ done: q.done })));
+    return { done: items.filter((x) => x.done).length, total: items.length };
+  }
+  function ring(done, total) {
+    const r = 26, c = 2 * Math.PI * r, p = total ? done / total : 0;
+    return `<div class="ring" role="img" aria-label="ทำแล้ว ${done} จาก ${total}">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="${r}" class="ring-bg"/><circle cx="32" cy="32" r="${r}" class="ring-fg${p >= 1 ? ' full' : ''}" stroke-dasharray="${c.toFixed(1)}" stroke-dashoffset="${(c * (1 - p)).toFixed(1)}"/></svg>
+      <span class="ring-n">${done}<small>/${total}</small></span></div>`;
+  }
+
+  // Top of "วันนี้": greeting + progress ring + level bar + chest state
+  function hero(D) {
+    const g = todayGoals(D), lvPct = Math.round((D.exp - D.level_start_exp) / Math.max(1, D.next_level_exp - D.level_start_exp) * 100);
+    const left = g.total - g.done;
+    const chest = D.chest_claimed ? '🎁 เปิดหีบวันนี้แล้ว — เก่งมาก!' : D.chest_ready ? '🎁 หีบพร้อมเปิดแล้ว!'
+      : left > 0 ? `🎁 อีก ${left} อย่าง เปิดหีบ +${D.chest_exp} EXP`
+      : D.dailies.some((q) => !q.claimed) ? `🎁 กดรับรางวัลภารกิจก่อน แล้วเปิดหีบ +${D.chest_exp} EXP`
+      : `🎁 ทำภารกิจให้ครบ เปิดหีบ +${D.chest_exp} EXP`;
+    return `<div class="card wood hero">
+      ${ring(g.done, g.total)}
+      <div class="hero-txt"><b class="hero-hi">${partOfDay()} ${esc(playerName())}</b>
+        <span class="small">ทำแล้ว <b>${g.done}/${g.total}</b> · ต่อเนื่อง <b class="streak">${D.streak}</b> วัน 🔥</span>
+        <div class="row between small hero-lv"><span>Lv.${D.level} → ${D.level + 1}</span><span>${num(D.exp - D.level_start_exp)}/${num(D.next_level_exp - D.level_start_exp)} EXP</span></div>
+        <div class="bar dark" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lvPct}"><div style="width:${lvPct}%;background:var(--exp)"></div></div>
+        <span class="small hero-chest">${chest}</span></div>
     </div>`;
   }
 
-  // "Today" = level/streak card, habits (most-used), then daily missions + personal goals
-  function todayView(D) {
-    const full = dayView(D), G = '<div class="grid" style="align-items:start">';
-    const i = full.indexOf(G); if (i < 0) return full;
-    const rest = full.slice(i + G.length), J = '<div class="card stack"><div class="row between"><h2 style="font-size:16px">ภารกิจรายวัน';
-    const j = rest.indexOf(J); if (j < 0) return full;
-    const H = S.habits, lvPct = Math.round((D.exp - D.level_start_exp) / Math.max(1, D.next_level_exp - D.level_start_exp) * 100);
-    const head = `<div class="card wood stack">
-        <div class="row between"><b style="font-family:var(--font-display);font-size:17px">สรุปวันนี้</b><span class="small" style="color:var(--on-wood-muted)">${new Date(D.day).toLocaleDateString('th-TH', { weekday: 'short', day: 'numeric', month: 'short' })} · ต่อเนื่อง <b style="font-family:var(--font-rpg);color:var(--gold-500);font-size:16px">${D.streak}</b> วัน</span></div>
-        <div class="row between small" style="color:var(--on-wood-muted)"><span>Lv.${D.level} → ${D.level + 1}</span><span>${num(D.exp - D.level_start_exp)} / ${num(D.next_level_exp - D.level_start_exp)} EXP</span></div>
-        <div class="bar dark"><div style="width:${lvPct}%;background:var(--exp)"></div></div>
-        ${H ? App.buffBar(H) : ''}
-        <div class="row between"><span class="small" style="color:var(--on-wood-muted)">${H ? 'EXP กิจวัตรวันนี้ +' + H.exp_today : ''}</span>
-          <button class="btn primary sm${D.chest_ready ? ' chest-ready' : ''}" data-p="chest" ${D.chest_ready ? '' : 'disabled'}>${D.chest_claimed ? 'เปิดหีบวันนี้แล้ว' : `เปิดหีบ +${D.chest_exp} EXP`}</button></div>
-        <details class="more"><summary>ℹ️ กติกา</summary><div class="stack" style="gap:4px">
-          <span class="small" style="color:var(--on-wood-muted)">ทำภารกิจรายวันครบทุกช่อง + เป้าหมายส่วนตัวรายวันครบ → เปิดหีบได้ · ต่อเนื่องทุกวันได้โบนัสเพิ่มสูงสุด +50%</span>
-          <span class="small" style="color:var(--on-wood-muted)">ทำกิจวัตรได้ EXP และ Gold — เอา Gold ไปซื้อของกินที่แท็บ “🍜 ร้านอาหาร” · แต่ละกิจวัตรมีจำนวนครั้งต่อวัน ระยะห่าง และช่วงเวลา กันกดรัว</span></div></details>
-      </div>`;
-    const habits = H ? habitsView(H, true) : '<div class="stack" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>';
-    return quickTiles(H) + '<div class="stack">' + head + habits + '</div><div style="height:12px"></div>' + G + rest.slice(j);
+  // First-time players: friendly 3-step checklist with the first habit as the button
+  function firstSteps(D, H) {
+    if (!H || D.level > 1 || D.exp > 0 || H.habits.some((h) => h.count > 0)) return '';
+    const h = easyHabits(H).find((x) => !x.block);
+    return `<div class="card hello first">
+      <b class="first-h">เริ่มผจญภัยใน 3 ขั้น 🌟</b>
+      <ol class="steps"><li class="now"><span>1</span>เลือกกิจวัตร</li><li><span>2</span>กดทำ</li><li><span>3</span>รับ EXP</li></ol>
+      ${h ? `<button class="btn primary big" type="button" data-p="habit" data-id="${esc(h.id)}" data-loc="0">${esc(h.icon || '⭐')} ${esc(h.title)} · +${h.exp} EXP</button>
+        <span class="small muted center">หรือเลือกกิจวัตรอื่นจากปุ่มด้านล่าง</span>` : '<span class="small muted">เลือกกิจวัตรจากปุ่มด้านล่างได้เลย</span>'}
+    </div>`;
   }
 
-  // First thing on screen: big one-tap habit tiles (no photo / GPS / check-in needed) so a new player gets a reward on tap one.
+  // ONE highlighted "ทำต่อ" (next best action)
+  function nextAction(D, H) {
+    const card = (icon, title, sub, btn) => `<div class="card next"><span class="next-tag">ทำต่อ</span>
+      <div class="next-row"><span class="next-ic" aria-hidden="true">${icon}</span><div class="next-txt"><b>${title}</b><span class="small muted">${sub}</span></div></div>${btn}</div>`;
+    if (D.chest_ready && !D.chest_claimed) return card('🎁', 'เปิดหีบสมบัติวันนี้', `ทำครบแล้ว! รับ +${D.chest_exp} EXP`, `<button class="btn primary big chest-ready" type="button" data-p="chest">เปิดหีบ +${D.chest_exp} EXP</button>`);
+    const dq = D.dailies.find((q) => !q.claimed && q.progress >= q.target);
+    if (dq) return card('🏆', 'รับรางวัลภารกิจ', esc(dq.title), `<button class="btn primary big" type="button" data-p="daily" data-id="${esc(dq.id)}">รับ +${dq.exp} EXP</button>`);
+    const mq = S.month && (S.month.templates || []).find((q) => !q.claimed && q.progress >= q.target);
+    if (mq) return card('🏅', 'รับรางวัลประจำเดือน', esc(mq.title), `<button class="btn primary big" type="button" data-p="monthly" data-id="${esc(mq.id)}">รับ +${mq.exp} EXP</button>`);
+    const list = easyHabits(H).filter((h) => !h.block && h.count < h.max).sort((a, b) => a.count - b.count);
+    if (list[0]) { const h = list[0]; return card(esc(h.icon || '⭐'), esc(h.title), `วันนี้ ${h.count}/${h.max} ครั้ง · แตะเดียวจบ`, `<button class="btn action big" type="button" data-p="habit" data-id="${esc(h.id)}" data-loc="0">ทำเลย +${h.exp} EXP</button>`); }
+    const pq = D.personal.find((q) => !q.done);
+    if (pq) return card('🎯', esc(pq.title), `ความคืบหน้า ${pq.progress}/${pq.target}${pq.unit ? ' ' + esc(pq.unit) : ''}`, `<button class="btn action big" type="button" data-p="log" data-id="${esc(pq.id)}">บันทึก +1</button>`);
+    if (!H) return '';
+    return card('🗺️', 'ภารกิจง่าย ๆ วันนี้ครบแล้ว!', 'ไปหางานจริงบนกระดาน หรือออกล่ามอนสเตอร์ต่อ', `<div class="row"><button class="btn action big" type="button" data-goq="board" style="flex:1">ไปกระดานงาน</button><button class="btn sec big" type="button" data-goq="monster" style="flex:1">ล่ามอนสเตอร์</button></div>`);
+  }
+
+  function dailyCard(D) {
+    return `<div class="card stack"><div class="row between"><h2 style="font-size:16px">🎁 ภารกิจเปิดหีบ</h2><span class="small muted">รีเซ็ตเที่ยงคืน</span></div>
+      ${D.dailies.length ? D.dailies.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target)} ${q.progress}/${q.target}</div></div>
+        ${q.claimed ? `<span class="small muted">+${q.exp} ✓</span>` : `<button class="btn ${q.progress >= q.target ? 'action' : 'sec'} sm" data-p="daily" data-id="${esc(q.id)}" ${q.progress >= q.target ? '' : 'disabled'}>รับ +${q.exp}</button>`}</div>`).join('')
+        : '<div class="empty">ยังไม่มีภารกิจรายวัน — ทำกิจวัตรด้านบนไปก่อนได้เลย</div>'}</div>`;
+  }
+
+  // shortcuts into the less-used pages (not tabs: each opens a page with a "‹ วันนี้" back button)
+  const doors = () => `<div class="doors">${[['food', '🍜', 'ร้านอาหาร', 'ใช้ Gold'], ['month', '📅', 'เดือนนี้', 'รางวัลสะสม'], ['personal', '🎯', 'เป้าหมาย', 'ตั้งเอง']]
+    .map(([k, e, t, sub]) => `<button class="door" type="button" data-psub="${k}"><span aria-hidden="true">${e}</span><b>${t}</b><small>${sub}</small></button>`).join('')}</div>`;
+
+  function personalList(D) {
+    return D.personal.length ? D.personal.map((q) => `<div class="tx">${check(q.done)}<div style="flex:1;min-width:0"><div>${esc(q.title)} <span class="small muted">${REPEAT[q.repeat]}</span></div>
+        <div class="row small muted">${bar(q.progress, q.target, 'var(--exp)')} ${q.progress}/${q.target}${q.unit ? ' ' + esc(q.unit) : ''}${q.verify_status === 'pending' ? ' · รอผู้ปกครองรับรอง' : q.verify_status === 'verified' ? ' · รับรองแล้ว ×2' : ''}</div></div>
+        ${q.done ? `<span class="small muted">+${q.exp} ✓</span>` : `<button class="btn action sm" data-p="log" data-id="${esc(q.id)}" aria-label="บันทึกความคืบหน้า ${esc(q.title)}">+1</button>`}</div>`).join('')
+      : `<div class="empty stack" style="gap:8px;align-items:center"><span>ยังไม่มีเป้าหมายของตัวเอง</span><button class="btn sec sm" type="button" data-psub="personal">🎯 ตั้งเป้าหมายแรก</button></div>`;
+  }
+
+  // "Today" home: hero → (first steps | ทำต่อ) → one-tap tiles → chest missions → doors → ดูทั้งหมด
+  function todayView(D) {
+    const H = S.habits, first = firstSteps(D, H);
+    const all = H ? `<details class="all" data-keep="all" ${S._todayAll ? 'open' : ''}><summary><span>ดูทั้งหมด</span><small>กิจวัตร ${H.habits.length} อย่าง · เป้าหมาย · กติกา</small></summary>
+      <div class="stack" style="margin-top:12px">
+        <div class="card wood stack">${App.buffBar ? App.buffBar(H) : ''}
+          <span class="small" style="color:var(--on-wood-muted)">EXP กิจวัตรวันนี้ +${H.exp_today}${H.cap > 0 ? ' / ' + H.cap : ''}${H.cap > 0 && H.exp_today >= H.cap ? ' · ครบเพดานแล้ว ทำต่อได้แต่ไม่ได้ EXP เพิ่ม' : ''}</span></div>
+        <div class="card stack"><div class="row between"><h2 style="font-size:16px">🎯 เป้าหมายส่วนตัว</h2><span class="small muted">EXP วันนี้ ${D.personal_exp_today}/${D.personal_cap}</span></div>${personalList(D)}</div>
+        ${habitsView(H)}
+        <div class="card rules-card stack" style="gap:4px"><b>ℹ️ กติกาสั้น ๆ</b>
+          <span class="small muted">• ทำภารกิจเปิดหีบครบ + เป้าหมายรายวันครบ → เปิดหีบได้ ต่อเนื่องทุกวันได้โบนัสสูงสุด +50%</span>
+          <span class="small muted">• กิจวัตรให้ EXP และ Gold — เอา Gold ไปซื้อของกินที่ 🍜 ร้านอาหาร</span>
+          <span class="small muted">• แต่ละกิจวัตรมีจำนวนครั้งต่อวันและช่วงเวลา กันกดรัว</span></div>
+      </div></details>` : '';
+    return hero(D) + (first || nextAction(D, H)) + quickTiles(H) + '<div class="stack">' + dailyCard(D) + doors() + all + '</div>';
+  }
+
+  // Big one-tap habit tiles (no photo / GPS / check-in needed) so a new player gets a reward on tap one.
   function quickTiles(H) {
-    const name = (S.profile && (S.profile.display_name || S.profile.username)) || 'นักผจญภัย';
-    const hr = Number(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Asia/Bangkok' }));
-    const part = hr < 11 ? 'เช้านี้' : hr < 16 ? 'บ่ายนี้' : hr < 19 ? 'เย็นนี้' : 'คืนนี้';
-    const greet = `<div class="greet" style="margin:2px 0 12px"><b>${part}ทำอะไรดี ${esc(name)}?</b><p class="small">แตะ 1 ครั้ง = ได้ EXP (แต้มเลเวล) และ Gold ทันที</p></div>`;
-    if (!H) return greet + '<div class="tiles" aria-busy="true">' + '<div class="skeleton" style="height:116px"></div>'.repeat(3) + '</div><div style="height:16px"></div>';
-    const easy = H.habits.filter((h) => (!h.verify || h.verify === 'none') && h.grp !== 'student' && h.grp !== 'worker');
+    if (!H) return '<div class="tiles" aria-busy="true">' + '<div class="skeleton" style="height:116px"></div>'.repeat(3) + '</div><div style="height:16px"></div>';
+    const easy = easyHabits(H);
     const rank = (h) => (!h.block ? 0 : h.count < h.max ? 1 : 2);
     const list = easy.slice().sort((a, b) => rank(a) - rank(b)).slice(0, 6);
-    if (!list.length) return greet;
+    if (!list.length) return '<div class="empty" style="margin-bottom:16px">ยังไม่มีกิจวัตรแบบแตะครั้งเดียว — เปิด “ดูทั้งหมด” ด้านล่างเพื่อเลือกกิจวัตรอื่น</div>';
     const doneN = easy.filter((h) => h.count >= h.max).length;
-    return greet + `<div class="sec-h"><h2>ภารกิจวันนี้</h2><span class="small muted">ครบแล้ว ${doneN}/${easy.length}</span></div>
+    return `<div class="sec-h" id="tilesHead"><h2>แตะเดียว ได้ EXP</h2><span class="small muted">ครบแล้ว ${doneN}/${easy.length}</span></div>
       <div class="tiles">${list.map((h) => {
         const can = !h.block, done = h.count >= h.max;
         const label = `${h.title} ${can ? 'ได้ ' + h.exp + ' EXP' : blockText(h)}`;
@@ -95,7 +145,7 @@
         <div class="cal" style="grid-template-columns:repeat(7,minmax(0,1fr))">${['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map((d) => `<span style="background:none">${d}</span>`).join('')}
           ${'<span style="background:none"></span>'.repeat(lead)}${M.days.map((d) => { const n = new Date(d.day).getDate(); const cls = d.chest || d.claims >= full ? 'full' : d.claims ? 'part' : ''; return `<span class="${cls}${d.day === M.today ? ' today' : ''}" title="${d.claims} ภารกิจ${d.chest ? ' · เปิดหีบ' : ''}">${n}</span>`; }).join('')}</div></div>
       <div class="card stack"><div class="row between"><h2 style="font-size:16px">ภารกิจประจำเดือน</h2><span class="small muted">${M.slots} ช่อง${M.next_slot_level ? ' · ช่องถัดไปที่ Lv.' + M.next_slot_level : ''}</span></div>
-        ${M.templates.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target, 'var(--exp)')} ${num(q.progress)}/${num(q.target)}</div></div>
+        ${M.templates.length ? '' : '<div class="empty">เดือนนี้ยังไม่มีภารกิจประจำเดือน — ทำกิจวัตรทุกวันไว้ก่อน แล้วแวะมาดูใหม่</div>'}${M.templates.map((q) => `<div class="tx">${check(q.claimed)}<div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="row small muted">${bar(q.progress, q.target, 'var(--exp)')} ${num(q.progress)}/${num(q.target)}</div></div>
           ${q.claimed ? `<span class="small muted">+${q.exp}</span>` : `<button class="btn ${q.progress >= q.target ? 'action' : 'sec'} sm" data-p="monthly" data-id="${q.id}" ${q.progress >= q.target ? '' : 'disabled'}>รับ +${q.exp}</button>`}</div>`).join('')}</div>
       <div class="card wood stack"><h2 style="font-size:16px">รางวัลสะสมเดือนนี้</h2><span class="small" style="color:var(--on-wood-muted)">สำเร็จภารกิจประจำเดือนแล้ว ${M.claimed} อย่าง</span>
         ${M.track.map((t) => { const need = t.step; const can = !t.claimed && M.claimed >= need; return `<div class="row between dash" style="border-color:var(--wood-line)"><span>ขั้น ${t.step}: ${esc(t.label)} <span class="small" style="color:var(--on-wood-muted)">(ครบ ${need} อย่าง)</span></span>
@@ -120,7 +170,7 @@
         <span class="small muted">ใช้ ${D.personal.length}/${slots} ช่อง · EXP: ง่าย 10 · กลาง 15 · ยาก 30 (×3 รายสัปดาห์, ×8 รายเดือน)</span></form>
       <div class="card stack"><h2 style="font-size:16px">เป้าหมายของฉัน</h2>
         ${D.personal.length ? D.personal.map((q) => `<div class="tx"><div style="flex:1;min-width:0"><div>${esc(q.title)}</div><div class="small muted">${PCAT[q.category]} · ${REPEAT[q.repeat]} · ${q.target}${q.unit ? ' ' + esc(q.unit) : ''} · ${q.exp} EXP${q.family_verify ? ' · ผู้ปกครองรับรอง' : ''}</div></div>
-          <button class="btn sec sm" data-p="archive" data-id="${q.id}">เลิก</button></div>`).join('') : '<div class="empty">ยังไม่มีเป้าหมาย</div>'}</div>
+          <button class="btn sec sm" data-p="archive" data-id="${q.id}">เลิก</button></div>`).join('') : '<div class="empty">ยังไม่มีเป้าหมาย — พิมพ์ในช่อง “เป้าหมาย” ด้านบน แล้วกด “เพิ่มเป้าหมาย”</div>'}</div>
     </div>`;
   }
 
@@ -141,44 +191,31 @@
       default: return h.block || '';
     }
   }
-  function habitsView(H, noHead) {
-    const capped = H.cap > 0, pct = capped ? Math.min(100, Math.round(H.exp_today / H.cap * 100)) : 0, full = capped && H.exp_today >= H.cap;
-    const role = H.life_role, f = S.habitGrp || 'all';
-    const visible = HGRP.filter(([g]) => (g !== 'student' && g !== 'worker') || g === role);
-    const groups = visible.filter(([g]) => f === 'all' || f === g);
+  function habitsView(H) {
+    const role = H.life_role;
+    const groups = HGRP.filter(([g]) => (g !== 'student' && g !== 'worker') || g === role);
     const needPlace = role === 'student' ? ['school', 'home'] : role === 'worker' ? ['work', 'home'] : [];
     const roleLocked = H.role_locked_until && new Date(H.role_locked_until) > Date.now();
     return `<div class="stack" id="habitList">
-      ${noHead ? '' : `      <div class="card wood stack">
-        <div class="row between"><b style="font-family:var(--font-display);font-size:17px">กิจวัตรวันนี้</b><span class="small" style="color:var(--on-wood-muted)">ตอนนี้ ${esc(H.now)} น.</span></div>
-        <div class="row between small" style="color:var(--on-wood-muted)"><span>EXP จากกิจวัตรวันนี้</span><span>${capped ? `${H.exp_today} / ${H.cap}` : `+${H.exp_today}`}</span></div>
-        ${capped ? `<div class="bar dark"><div style="width:${pct}%;background:${full ? 'var(--crystal)' : 'var(--exp)'}"></div></div>` : ''}
-        ${App.buffBar(H)}
-        ${full ? '<span class="small" style="color:var(--on-wood-muted)">ครบเพดานวันนี้แล้ว — ทำต่อได้เพื่อสุขภาพ แต่ไม่ได้ EXP เพิ่ม</span>' : ''}
-        <details class="more"><summary>ℹ️ กติกากิจวัตร</summary>
-          <div class="stack" style="gap:4px"><span class="small" style="color:var(--on-wood-muted)">ทำกิจวัตรได้ Gold ด้วย — เอาไปซื้อของกินที่แท็บ “🍜 ร้านอาหาร” เพื่อเพิ่มพลัง</span>
-          <span class="small" style="color:var(--on-wood-muted)">แต่ละอย่างได้ EXP ไม่เท่ากัน มีจำนวนครั้งต่อวัน ระยะห่าง และช่วงเวลา กันกดรัว · “เพดาน” คือ EXP สูงสุดที่รับจากกิจวัตรได้ในหนึ่งวัน</span></div></details>
-      </div>`}
-      <div class="row scroll-x">${[['all', 'ทั้งหมด'], ...visible].map(([k, v]) => `<button class="pill" data-hgrp="${k}" aria-pressed="${f === k}">${v}</button>`).join('')}</div>
       ${groups.map(([g, label]) => { const list = H.habits.filter((h) => h.grp === g); if (!list.length) return '';
         return `<div class="card stack" style="gap:2px"><h2 style="font-size:16px">${label}</h2>${list.map((h) => {
           const can = !h.block, proof = h.verify === 'photo' || (h.verify === 'parent' && !H.has_parent), isGps = h.verify === 'gps';
           return `<div class="tx">
             <span aria-hidden="true" style="font-size:24px;width:36px;text-align:center;flex:none">${h.icon}</span>
             <div style="flex:1;min-width:0"><div>${esc(h.title)} <span class="gold" style="font-size:13px">+${h.exp}</span></div>
-              <div class="small muted">${h.count}/${h.max} วันนี้${h.verify === 'location' ? ' · เช็กอินที่' + PLACE[h.place] : ''}${isGps ? ' · วัดระยะด้วย GPS' : ''}${proof ? ' · แนบรูป' : ''}${h.verify === 'parent' && H.has_parent ? ' · ผู้ปกครองรับรอง' : ''}${can ? '' : ' · <span style="color:var(--danger-ink)">' + esc(blockText(h)) + '</span>'}</div>
+              <div class="small muted">${h.count}/${h.max} วันนี้${h.verify === 'location' ? ' · เช็กอินที่ ' + (PLACE[h.place] || 'จุดที่ตั้งไว้') : ''}${isGps ? ' · วัดระยะด้วย GPS' : ''}${proof ? ' · แนบรูป' : ''}${h.verify === 'parent' && H.has_parent ? ' · ผู้ปกครองรับรอง' : ''}${can ? '' : ' · <span style="color:var(--danger-ink)">' + esc(blockText(h)) + '</span>'}</div>
               ${h.hint ? `<div class="small muted">${esc(h.hint)}</div>` : ''}</div>
             ${isGps ? `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="walkstart" data-id="${h.id}" ${can ? '' : 'disabled'}>${h.count >= h.max ? '✓' : '🚶 เริ่มเดิน'}</button>`
               : proof && can ? `<label class="btn action sm" style="cursor:pointer">📷 ทำแล้ว<input type="file" accept="image/*" capture="environment" data-hphoto="${h.id}" hidden></label>`
               : `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="habit" data-id="${h.id}" data-loc="${h.verify === 'location' ? 1 : 0}" ${can ? '' : 'disabled'}>${h.count >= h.max ? '✓' : 'ทำแล้ว'}</button>`}
           </div>`; }).join('')}</div>`; }).join('')}
-      ${needPlace.length && (f === 'all' || f === role) ? `<div class="card stack"><b>ตำแหน่งสำหรับเช็กอิน</b>
+      ${needPlace.length ? `<div class="card stack"><b>ตำแหน่งสำหรับเช็กอิน</b>
         <span class="small muted">ตั้งตอนอยู่ที่นั่นจริง · ตั้งแล้วเปลี่ยนได้อีกครั้งหลัง 30 วัน · เห็นเฉพาะคุณ</span>
         <div class="row">${needPlace.map((k) => { const p = H.places[k]; const locked = p && new Date(p.locked_until) > Date.now();
           return `<button class="btn ${p ? 'sec' : 'action'} sm" data-hplace="${k}" ${locked ? 'disabled' : ''}>${p ? '✓ ' : ''}${PLACE[k]}${locked ? ' · ล็อกถึง ' + new Date(p.locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : p ? ' · ตั้งใหม่' : ' · ตั้งที่นี่'}</button>`; }).join('')}</div></div>` : ''}
-      ${true ? `<div class="card stack"><b>${role ? 'ฉันเป็น' : 'เปิดกิจวัตรเพิ่ม: ฉันเป็น…'}</b>
+      ${`<div class="card stack"><b>${role ? 'ฉันเป็น' : 'เปิดกิจวัตรเพิ่ม: ฉันเป็น…'}</b>
         <div class="row">${[['student', '🎒 นักเรียน'], ['worker', '💼 คนทำงาน']].map(([k, v]) => `<button class="btn ${role === k ? 'primary' : 'sec'}" style="flex:1" data-hrole="${k}" ${role === k || (roleLocked && role) ? 'disabled' : ''} aria-pressed="${role === k}">${v}</button>`).join('')}</div>
-        <span class="small muted">${role ? (roleLocked ? 'เปลี่ยนได้อีกครั้ง ' + new Date(H.role_locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : 'เปลี่ยนได้ เปลี่ยนแล้วล็อก 30 วัน') : 'เลือกเพื่อเปิดกิจวัตรของนักเรียนหรือคนทำงาน · เปลี่ยนแล้วล็อก 30 วัน'}</span></div>` : ''}
+        <span class="small muted">${role ? (roleLocked ? 'เปลี่ยนได้อีกครั้ง ' + new Date(H.role_locked_until).toLocaleDateString('th-TH', { day: 'numeric', month: 'short' }) : 'เปลี่ยนได้ เปลี่ยนแล้วล็อก 30 วัน') : 'เลือกเพื่อเปิดกิจวัตรของนักเรียนหรือคนทำงาน · เปลี่ยนแล้วล็อก 30 วัน'}</span></div>`}
     </div>`;
   }
   const habitMsg = (x) => (x.status !== 'pending' && x.exp && App.pop && App.pop('+' + x.exp + ' EXP' + (x.gold ? '  +' + x.gold + ' G' : '')), x.status === 'pending' ? 'บันทึกแล้ว รอผู้ปกครองรับรอง' : x.exp ? `+${x.exp} EXP${x.gold ? ' · +' + x.gold + ' G' : ''}${x.capped ? ' (ถึงเพดานวันนี้)' : ''}` : 'บันทึกแล้ว (ครบเพดาน EXP วันนี้)');
@@ -224,31 +261,62 @@
     };
   }
 
+  // Unsaved text in the goal form survives App.render() (it redraws every minute and after every server call).
+  const FORM_FIELDS = ['t', 'c', 'r', 'n', 'u', 'd', 'fv'];
+  function saveDraft() {
+    const f = $('pqForm'); if (!f) return;
+    const d = {}; FORM_FIELDS.forEach((k) => { const e = f.elements[k]; if (e) d[k] = e.type === 'checkbox' ? e.checked : e.value; });
+    const a = document.activeElement;
+    S._pqDraft = d;
+    S._pqFocus = a && f.contains(a) && a.name ? { name: a.name, s: a.selectionStart, e: a.selectionEnd } : null;
+  }
+  function restoreDraft() {
+    const f = $('pqForm'), d = S._pqDraft; if (!f || !d) return;
+    FORM_FIELDS.forEach((k) => { const e = f.elements[k]; if (e && d[k] != null) { if (e.type === 'checkbox') e.checked = d[k]; else e.value = d[k]; } });
+    const fo = S._pqFocus, e = fo && f.elements[fo.name];
+    if (e) { try { e.focus({ preventScroll: true }); if (fo.s != null && e.setSelectionRange) e.setSelectionRange(fo.s, fo.e); } catch (_) { /* number inputs have no selection */ } }
+  }
+  const popExp = (n) => App.pop && App.pop('+' + n + ' EXP');
+  const SUB_TITLE = { food: '🍜 ร้านอาหาร', month: '📅 เดือนนี้', personal: '🎯 เป้าหมายส่วนตัว' };
+
   function renderPlan() {
     const el = $('qsub-plan');
     if (S.qsub !== 'plan') return;
-    if (!S.day) { el.innerHTML = '<div class="empty" style="margin-top:14px">กำลังโหลดแผน…</div>'; return; }
-    el.innerHTML = `<div class="row scroll-x" style="margin:14px 0 12px">${[['day', 'วันนี้'], ['food', '🍜 ร้านอาหาร'], ['month', 'เดือนนี้'], ['personal', 'ส่วนตัว']].map(([k, v]) => `<button class="pill" data-psub="${k}" aria-pressed="${S.psub === k}">${v}</button>`).join('')}</div>
-      ${S.psub === 'day' || S.psub === 'habit' ? todayView(S.day) : S.psub === 'food' ? (S.foods ? App.foodView() : '<div class="empty">กำลังเปิดร้าน…</div>') : S.psub === 'month' ? (S.month ? monthView(S.month) : '<div class="stack" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>') : personalView(S.day)}`;
+    if (S.psub === 'habit') S.psub = 'day';
+    const sub = S.psub !== 'day';
+    // only one row of sub-tabs at a time: inside a sub page the quest switcher hides and a back bar shows instead
+    $('view-board').classList.toggle('in-sub', sub);
+    if (!S.day) { el.innerHTML = '<div class="stack" aria-busy="true" style="margin-top:14px"><div class="skeleton"></div><div class="skeleton"></div></div>'; return; }
+    if ($('pqForm') && S.psub === 'personal') saveDraft();
+    const body = !sub ? todayView(S.day)
+      : S.psub === 'food' ? (S.foods ? App.foodView() : '<div class="stack" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>')
+      : S.psub === 'month' ? (S.month ? monthView(S.month) : '<div class="stack" aria-busy="true"><div class="skeleton"></div><div class="skeleton"></div></div>')
+      : personalView(S.day);
+    el.innerHTML = (sub ? `<div class="backbar"><button class="btn sec sm" type="button" data-psub="day" aria-label="กลับไปหน้าวันนี้">‹ วันนี้</button><h1>${SUB_TITLE[S.psub] || ''}</h1></div>` : '<div style="height:14px"></div>') + body;
+    restoreDraft();
   }
   renderers.push(renderPlan);
   App.renderPlan = renderPlan;
 
+  $('qsub-plan').addEventListener('input', (ev) => { if (ev.target.closest('#pqForm')) saveDraft(); });
+  // remember the "ดูทั้งหมด" expander across re-renders (toggle doesn't bubble → capture)
+  $('qsub-plan').addEventListener('toggle', (ev) => { if (ev.target.dataset && ev.target.dataset.keep === 'all') S._todayAll = ev.target.open; }, true);
+
   $('qsub-plan').addEventListener('click', async (ev) => {
-    const s = ev.target.closest('[data-psub]'); if (s) { S.psub = s.dataset.psub; renderPlan(); if (S.psub === 'food') refresh(['food']); return; }
-    if (ev.target.closest('[data-gohabits]')) { const h = $('habitList'); if (h) h.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-    const g = ev.target.closest('[data-hgrp]'); if (g) { S.habitGrp = g.dataset.hgrp; return renderPlan(); }
+    const s = ev.target.closest('[data-psub]');
+    if (s) { S.psub = s.dataset.psub; renderPlan(); window.scrollTo({ top: 0 }); if (S.psub === 'food') refresh(['food']); if (S.psub === 'month' && !S.month) refresh(['planner']); return; }
+    const gq = ev.target.closest('[data-goq]'); if (gq) { App.setQsub(gq.dataset.goq); return; }
     const rl = ev.target.closest('[data-hrole]');
     if (rl) {
       const name = rl.dataset.hrole === 'student' ? 'นักเรียน' : 'คนทำงาน';
-      if (!confirm(`ตั้งเป็น${name}? เปลี่ยนได้อีกครั้งหลัง 30 วัน`)) return;
-      rl.disabled = true; S.habitGrp = 'all';
+      if (!await App.ask({ title: `ตั้งเป็น${name}?`, body: 'จะเปิดกิจวัตรของ' + name + 'ให้ · เปลี่ยนได้อีกครั้งหลัง 30 วัน', ok: `ฉันเป็น${name}` })) return;
+      rl.disabled = true;
       await rpc('set_life_role', { p_role: rl.dataset.hrole }, `ตั้งเป็น${name}แล้ว`); return;
     }
     const pl = ev.target.closest('[data-hplace]');
     if (pl) {
       const k = pl.dataset.hplace, name = { home: 'บ้าน', school: 'โรงเรียน', work: 'ที่ทำงาน' }[k];
-      if (!confirm(`ตั้งตำแหน่งตอนนี้เป็น${name}? เปลี่ยนได้อีกครั้งหลัง 30 วัน`)) return;
+      if (!await App.ask({ title: `ตั้งตรงนี้เป็น${name}?`, body: 'ใช้ตำแหน่งตอนนี้ของคุณ (เห็นเฉพาะคุณ) · เปลี่ยนได้อีกครั้งหลัง 30 วัน', ok: 'ตั้งตำแหน่ง' })) return;
       pl.disabled = true;
       try { const p = await geolocate(); await rpc('set_place', { p_kind: k, p_lat: p.lat, p_lng: p.lng }, `บันทึกตำแหน่ง${name}แล้ว`); }
       catch (e) { toast(App.errText(e), true); pl.disabled = false; }
@@ -257,11 +325,19 @@
     const b = ev.target.closest('button[data-p]'); if (!b) return;
     const id = b.dataset.id;
     if (b.dataset.p === 'walkstart') { const h = (S.habits.habits || []).find((x) => x.id === id); if (h) openWalkTracker(h); return; }
+    if (b.dataset.p === 'archive') {
+      const q = S.day && S.day.personal.find((x) => String(x.id) === String(id));
+      if (!await App.ask({ title: 'เลิกเป้าหมายนี้?', body: (q ? '“' + q.title + '”\n' : '') + 'ช่องจะว่างให้ตั้งเป้าหมายใหม่', ok: 'เลิกเป้าหมาย', danger: true })) return;
+    }
+    // the same action can be on screen twice (ทำต่อ card + tile): lock every copy while it runs
+    const twins = [...$('qsub-plan').querySelectorAll('button[data-p]')].filter((x) => x !== b && x.dataset.p === b.dataset.p && (x.dataset.id || '') === (id || '') && !x.disabled);
+    twins.forEach((x) => { x.disabled = true; });
     b.disabled = true;
+    try {
     switch (b.dataset.p) {
-      case 'chest': await rpc('claim_daily_chest', {}, (x) => `เปิดหีบ +${x.exp} EXP · ต่อเนื่อง ${x.streak} วัน`); break;
-      case 'daily': await rpc('claim_daily', { p_template: id }, (x) => `+${x} EXP`); break;
-      case 'monthly': await rpc('claim_monthly', { p_template: id }, (x) => `+${x} EXP`); break;
+      case 'chest': await rpc('claim_daily_chest', {}, (x) => (x && x.exp ? (popExp(x.exp), `เปิดหีบ +${x.exp} EXP · ต่อเนื่อง ${x.streak} วัน 🔥`) : 'เปิดหีบแล้ว!')); break;
+      case 'daily': await rpc('claim_daily', { p_template: id }, (x) => (typeof x === 'number' ? (popExp(x), `+${x} EXP`) : 'รับรางวัลแล้ว')); break;
+      case 'monthly': await rpc('claim_monthly', { p_template: id }, (x) => (typeof x === 'number' ? (popExp(x), `+${x} EXP`) : 'รับรางวัลแล้ว')); break;
       case 'track': await rpc('claim_monthly_track', { p_step: Number(b.dataset.step) }, (x) => 'ได้รับ ' + (x || 'รางวัล')); break;
       case 'log': await rpc('log_personal', { p_pq: id, p_amount: 1 }, (x) => x && x.done ? (x.verify_status === 'pending' ? 'สำเร็จ! รอผู้ปกครองรับรอง' : `สำเร็จ! +${x.exp} EXP`) : 'บันทึกแล้ว'); break;
       case 'habit': {
@@ -269,8 +345,9 @@
         if (b.dataset.loc === '1') { try { toast('กำลังหาตำแหน่ง…'); p = await geolocate(); } catch (e) { toast(e.message, true); b.disabled = false; break; } }
         await rpc('log_habit', { p_habit: id, p_lat: p.lat, p_lng: p.lng, p_photo: null }, habitMsg); break;
       }
-      case 'archive': if (confirm('เลิกเป้าหมายนี้? ช่องจะว่างให้เพิ่มเป้าหมายใหม่')) await rpc('archive_personal_quest', { p_id: id }, 'เลิกแล้ว'); else b.disabled = false; break;
+      case 'archive': await rpc('archive_personal_quest', { p_id: id }, 'เลิกแล้ว'); break;
     }
+    } finally { twins.forEach((x) => { if (x.isConnected) x.disabled = false; }); }
   });
   $('qsub-plan').addEventListener('change', async (ev) => {
     const inp = ev.target.closest('[data-hphoto]'); if (!inp || !inp.files[0]) return;
@@ -281,7 +358,7 @@
   $('qsub-plan').addEventListener('submit', async (ev) => {
     ev.preventDefault(); const f = ev.target; if (f.id !== 'pqForm') return;
     const ok = await rpc('create_personal_quest', { p_title: f.elements.t.value.trim(), p_category: f.elements.c.value, p_repeat: f.elements.r.value, p_target: Number(f.elements.n.value),
-      p_unit: f.elements.u.value.trim() || null, p_difficulty: Number(f.elements.d.value), p_family_verify: !!(f.elements.fv && f.elements.fv.checked) }, 'เพิ่มเป้าหมายแล้ว');
-    if (ok) { S.psub = 'day'; renderPlan(); }
+      p_unit: f.elements.u.value.trim() || null, p_difficulty: Number(f.elements.d.value), p_family_verify: !!(f.elements.fv && f.elements.fv.checked) }, 'เพิ่มเป้าหมายแล้ว 🎯');
+    if (ok) { S._pqDraft = null; S._pqFocus = null; S.psub = 'day'; renderPlan(); }
   });
 })();
