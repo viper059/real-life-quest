@@ -120,7 +120,7 @@
             ${x.active ? (ln ? `<button class="btn sec sm" data-xunlink="${x.id}">ยกเลิกเชื่อม</button>` : `<button class="btn action sm" data-xlink="${x.id}">สร้างรหัสเชื่อม</button>`) : ''}</div>`; }).join('')}
       </div></div>` : ''}
       <div class="section"><div class="row between"><h2 class="dw-h">🛍️ ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>
-        <div class="row small" style="gap:6px">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="tag" style="background:var(--parchment-200);color:var(--ink-muted);border:1px dashed var(--brass-600)" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
+        <div class="row small" style="gap:6px">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="rchip rc-off" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
         <span class="small muted">ตอนนี้หาได้สูงสุดระดับอีปิก · ระดับเลเจนด์ขึ้นไปยังไม่เปิด</span>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${S.shop.filter((i) => i.active || S.myItems[i.id]).sort((a, b) => tier(a.tier).ord - tier(b.tier).ord || a.sort - b.sort).map((i) => {
           const own = S.myItems[i.id];
@@ -180,7 +180,7 @@
     openSheet('ชำระด้วยพร้อมเพย์', `<div class="stack" style="align-items:center;text-align:center">
       <div class="qr">${qrSvg(promptpayPayload(pp, o.amount_thb))}</div>
       <span class="gold" style="font-size:28px">${baht(o.amount_thb)} บาท</span>
-      <span>รับ ${num(o.units)} ${unit} · รหัสอ้างอิง <b style="font-family:var(--font-rpg);letter-spacing:.08em">${esc(o.ref_code)}</b></span>
+      <span>รับ ${num(o.units)} ${unit} · รหัสอ้างอิง <b class="num" style="letter-spacing:.08em">${esc(o.ref_code)}</b></span>
       <span class="small muted">พร้อมเพย์ ${esc(pp)}${name ? ' · ' + esc(name) : ''} — ตรวจชื่อบัญชีให้ตรงก่อนโอน · โอนตามยอดนี้พอดี ใส่รหัสอ้างอิงในบันทึกช่วยให้ตรวจเร็วขึ้น</span>
     </div>
     <form id="slipForm" class="stack dsheet" style="margin-top:14px">
@@ -264,7 +264,7 @@
       if (error) return toast(App.errText(error), true);
       openSheet('เชื่อมบัญชี ' + x.name, `<div class="stack" style="align-items:center;text-align:center">
         <span>เปิดแอป ${esc(x.name)} ไปที่ "แลกเป็น Gold ของ Real-life Quest" แล้วกรอกรหัสนี้</span>
-        <b style="font-family:var(--font-rpg);font-size:36px;letter-spacing:.15em">${esc(data)}</b>
+        <b class="num" style="font-size:36px;letter-spacing:.15em">${esc(data)}</b>
         <span class="small muted">ใช้ได้ครั้งเดียว ภายใน 10 นาที · อย่าบอกรหัสนี้กับคนอื่น</span>
         <button class="btn sec" type="button" id="copyCode">คัดลอกรหัส</button></div>`);
       $('copyCode').onclick = () => navigator.clipboard && navigator.clipboard.writeText(data).then(() => toast('คัดลอกแล้ว'));

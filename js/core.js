@@ -77,8 +77,10 @@
     }
   }
   let toastTimer;
-  function toast(msg, isErr) {
-    const t = $('toast'); t.textContent = msg; t.classList.toggle('err', !!isErr); t.setAttribute('role', isErr ? 'alert' : 'status'); t.classList.remove('hidden');
+  // kind: true | 'err' = error (! icon) · 'info' = plain notice · default = success (✓ icon)
+  function toast(msg, kind) {
+    const isErr = kind === true || kind === 'err', isOk = !isErr && kind !== 'info';
+    const t = $('toast'); t.textContent = msg; t.classList.toggle('err', isErr); t.classList.toggle('ok', isOk); t.setAttribute('role', isErr ? 'alert' : 'status'); t.classList.remove('hidden');
     clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.add('hidden'), 3600);
   }
 
@@ -155,9 +157,11 @@
   }
 
   /* ---------- rarity tiers (ธรรมดา → สวรรค์) ---------- */
+  const TIER_TH = ['ธรรมดา', 'ไม่ธรรมดา', 'อีปิก', 'เลเจนด์', 'มิสติก', 'ซูเปอร์มิสติก', 'ดิไวน์', 'สวรรค์'];
   const TIER_FALLBACK = { id: 'common', ord: 1, label: 'ธรรมดา', color: '#6b5540', glow: false };
   const tier = (id) => (S.tiers.find((t) => t.id === id) || TIER_FALLBACK);
-  const tierTag = (id) => { const t = tier(id); return `<span class="tag tier-tag tier-${esc(t.id)}" style="background:${t.color};color:#fff">${esc(t.label)}</span>`; };
+  // same tinted chip as the job-card rarity chips (.rchip rc-1..rc-8): light tint + dark text, AA on parchment
+  const tierTag = (id) => { const t = tier(id); const n = Math.min(8, Math.max(1, Math.floor(Number(t.ord)) || 1)); return `<span class="rchip rc-${n} tier-tag tier-${esc(t.id)}">${TIER_TH[n - 1]}</span>`; };
 
   /* ---------- state ---------- */
   const S = {
@@ -339,11 +343,11 @@
     $('sheetTitle').textContent = title; $('sheetBody').innerHTML = html;
     // give the sheet its own history entry so the phone's Back button closes it instead of leaving the app
     if ($('sheet').classList.contains('hidden') && !sheetPushed && !pendingBack) sheetPushed = push();
-    $('sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden';
+    $('sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden'; document.body.classList.add('sheet-open');
     sheetOnClose = onClose || null;
   }
   function closeSheet(fromPop) {
-    $('sheet').classList.add('hidden'); if (!askOpen) document.body.style.overflow = '';
+    $('sheet').classList.add('hidden'); document.body.classList.remove('sheet-open'); if (!askOpen) document.body.style.overflow = '';
     S.openQuest = null; if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); }
     if (location.hash.startsWith('#quest-')) history.replaceState(null, '', location.pathname + location.search);
     if (sheetPushed) { sheetPushed = false; if (fromPop !== true) goBack(); }
@@ -549,7 +553,7 @@
       .on('postgres_changes', { event: '*', schema: 'public', table: 'quest_applications' }, () => later(['quests']))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'wallets', filter: 'user_id=eq.' + S.user.id }, () => later(['me', 'money']))
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'notifications', filter: 'user_id=eq.' + S.user.id }, (p) => {
-        if (p.new) { toast(p.new.title); if (p.new.kind === 'done' || p.new.kind === 'reminder') announce(p.new); } later(['notifs', 'me']);
+        if (p.new) { toast(p.new.title, 'info'); if (p.new.kind === 'done' || p.new.kind === 'reminder') announce(p.new); } later(['notifs', 'me']);
       })
       .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'messages' }, (p) => {
         if (p.new && S.openQuest === p.new.quest_id && App.refreshQuestSheet) App.refreshQuestSheet();

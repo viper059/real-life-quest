@@ -205,9 +205,9 @@
             <div style="flex:1;min-width:0"><div>${esc(h.title)} <span class="gold" style="font-size:13px">+${h.exp}</span></div>
               <div class="small muted">${h.count}/${h.max} วันนี้${h.verify === 'location' ? ' · เช็กอินที่ ' + (PLACE[h.place] || 'จุดที่ตั้งไว้') : ''}${isGps ? ' · วัดระยะด้วย GPS' : ''}${proof ? ' · แนบรูป' : ''}${h.verify === 'parent' && H.has_parent ? ' · ผู้ปกครองรับรอง' : ''}${can ? '' : ' · <span style="color:var(--danger-ink)">' + esc(blockText(h)) + '</span>'}</div>
               ${h.hint ? `<div class="small muted">${esc(h.hint)}</div>` : ''}</div>
-            ${isGps ? `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="walkstart" data-id="${h.id}" ${can ? '' : 'disabled'}>${h.count >= h.max ? '✓' : '🚶 เริ่มเดิน'}</button>`
+            ${isGps ? `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="walkstart" data-id="${h.id}" ${can ? '' : 'disabled'}${h.count >= h.max ? ' aria-label="ทำครบแล้ววันนี้"' : ''}>${h.count >= h.max ? '✓' : '🚶 เริ่มเดิน'}</button>`
               : proof && can ? `<label class="btn action sm" style="cursor:pointer">📷 ทำแล้ว<input type="file" accept="image/*" capture="environment" data-hphoto="${h.id}" hidden></label>`
-              : `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="habit" data-id="${h.id}" data-loc="${h.verify === 'location' ? 1 : 0}" ${can ? '' : 'disabled'}>${h.count >= h.max ? '✓' : 'ทำแล้ว'}</button>`}
+              : `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="habit" data-id="${h.id}" data-loc="${h.verify === 'location' ? 1 : 0}" ${can ? '' : 'disabled'}${h.count >= h.max ? ' aria-label="ทำครบแล้ววันนี้"' : ''}>${h.count >= h.max ? '✓' : 'ทำแล้ว'}</button>`}
           </div>`; }).join('')}</div>`; }).join('')}
       ${needPlace.length ? `<div class="card stack"><b>ตำแหน่งสำหรับเช็กอิน</b>
         <span class="small muted">ตั้งตอนอยู่ที่นั่นจริง · ตั้งแล้วเปลี่ยนได้อีกครั้งหลัง 30 วัน · เห็นเฉพาะคุณ</span>
@@ -228,7 +228,7 @@
         <p class="small muted" style="margin:0">กดเริ่มเดิน แล้วเปิดแอปทิ้งไว้ระหว่างเดิน — แอปจะวัดระยะทางจากตำแหน่ง GPS ให้อัตโนมัติ</p>
         <div class="card wood stack" style="align-items:center;text-align:center">
           <span class="small" style="color:var(--on-wood-muted)">ระยะทางที่เดินได้</span>
-          <span id="walkDist" style="font-family:var(--font-rpg);font-size:36px;font-weight:700;color:var(--gold-500)">0 ม.</span>
+          <span id="walkDist" class="num" style="font-size:36px;font-weight:600;color:var(--gold-500)">0 ม.</span>
           <div class="bar dark" style="width:100%"><div id="walkBar" style="width:0%;background:var(--exp)"></div></div>
           <span class="small" style="color:var(--on-wood-muted)">เป้าหมาย ${target} ม.</span>
         </div>
@@ -342,7 +342,7 @@
       case 'log': await rpc('log_personal', { p_pq: id, p_amount: 1 }, (x) => x && x.done ? (x.verify_status === 'pending' ? 'สำเร็จ! รอผู้ปกครองรับรอง' : `สำเร็จ! +${x.exp} EXP`) : 'บันทึกแล้ว'); break;
       case 'habit': {
         let p = { lat: null, lng: null };
-        if (b.dataset.loc === '1') { try { toast('กำลังหาตำแหน่ง…'); p = await geolocate(); } catch (e) { toast(e.message, true); b.disabled = false; break; } }
+        if (b.dataset.loc === '1') { try { toast('กำลังหาตำแหน่ง…', 'info'); p = await geolocate(); } catch (e) { toast(e.message, true); b.disabled = false; break; } }
         await rpc('log_habit', { p_habit: id, p_lat: p.lat, p_lng: p.lng, p_photo: null }, habitMsg); break;
       }
       case 'archive': await rpc('archive_personal_quest', { p_id: id }, 'เลิกแล้ว'); break;
@@ -351,7 +351,7 @@
   });
   $('qsub-plan').addEventListener('change', async (ev) => {
     const inp = ev.target.closest('[data-hphoto]'); if (!inp || !inp.files[0]) return;
-    try { toast('กำลังอัปโหลดรูป…'); const path = await upload('private-docs', S.user.id, inp.files[0], 'habit-' + inp.dataset.hphoto);
+    try { toast('กำลังอัปโหลดรูป…', 'info'); const path = await upload('private-docs', S.user.id, inp.files[0], 'habit-' + inp.dataset.hphoto);
       await rpc('log_habit', { p_habit: inp.dataset.hphoto, p_lat: null, p_lng: null, p_photo: path }, habitMsg); }
     catch (e) { toast(App.errText(e), true); }
   });

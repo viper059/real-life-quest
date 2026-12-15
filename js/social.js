@@ -194,7 +194,7 @@
     if (!S.family) {
       el.innerHTML = `<div class="grid" style="align-items:start">
         <form id="famJoin" class="card stack"><h3 class="dg-h">🌱 เข้าบ้านด้วยรหัส</h3>
-          <label class="f">รหัสบ้าน (ขอจากผู้ปกครอง)<input name="c" required maxlength="12" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;font-family:var(--font-rpg);letter-spacing:.08em"></label>
+          <label class="f">รหัสบ้าน (ขอจากผู้ปกครอง)<input name="c" required maxlength="12" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;font-family:var(--font-num);letter-spacing:.08em"></label>
           <span class="small muted">เข้าบ้านในฐานะลูกก่อน — ถ้าคุณเป็นผู้ปกครองอีกคน ให้ผู้ปกครองในบ้านกด “ตั้งเป็นผู้ปกครอง” ให้</span>
           <button class="btn action" type="submit">เข้าบ้าน</button></form>
         <form id="famCreate" class="card stack"><h3 class="dg-h">🏡 สร้างบ้านของฉัน (ผู้ปกครอง)</h3>
@@ -223,9 +223,9 @@
       <div class="grid" style="align-items:start;margin-top:12px">
       ${parent ? `<div class="card stack" style="gap:4px"><h3 class="dg-h">รอคุณรับรอง (${waiting})</h3>
         ${(S.famHabits || []).map((v) => `<div class="tx" style="flex-wrap:wrap"><span aria-hidden="true" style="font-size:22px">${v.icon}</span><div style="flex:1 1 160px;min-width:0"><b style="font-weight:600">${esc(v.user)}</b> · ${esc(v.title)}<div class="small muted">${ago(v.logged_at)} · กิจวัตร +${v.exp} EXP</div></div>
-          <div class="row"><button class="btn action sm" data-hverify="${v.id}" data-ok="1">✔ รับรอง</button><button class="btn sec sm" data-hverify="${v.id}" data-ok="0">ไม่ใช่</button></div></div>`).join('')}
+          <div class="row"><button class="btn action sm" data-hverify="${v.id}" data-ok="1">✓ รับรอง</button><button class="btn sec sm" data-hverify="${v.id}" data-ok="0">ไม่ใช่</button></div></div>`).join('')}
         ${S.famPending.map((v) => `<div class="tx" style="flex-wrap:wrap"><div style="flex:1 1 160px;min-width:0"><b style="font-weight:600">${esc(v.user)}</b> · ${esc(v.title)}<div class="small muted">${ago(v.done_at)} · ได้ ${v.exp} EXP ถ้ารับรอง</div></div>
-          <button class="btn action sm" data-verify="${v.pq_id}" data-period="${esc(v.period)}">✔ รับรอง</button></div>`).join('')}
+          <button class="btn action sm" data-verify="${v.pq_id}" data-period="${esc(v.period)}">✓ รับรอง</button></div>`).join('')}
         ${waiting ? '' : '<span class="small muted">ยังไม่มีรายการที่รอรับรอง</span>'}</div>` : ''}
       <div class="card stack" style="gap:4px"><h3 class="dg-h">สมาชิกในบ้าน</h3>
         <ul class="dg-list">${S.famMembers.slice().sort((a, b) => (a.role === b.role ? 0 : a.role === 'parent' ? -1 : 1)).map((m) => memberRow(m, FROLE,

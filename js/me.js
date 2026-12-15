@@ -57,7 +57,7 @@
 
   /* ---------- careers ---------- */
   const _rankOrd = (r) => 'FEDCBAS'.indexOf(r);
-  const gate = (ok, label) => `<li style="display:flex;gap:6px;align-items:flex-start"><span aria-hidden="true" style="color:${ok ? 'var(--teal-600)' : 'var(--ink-muted)'};font-weight:700">${ok ? '✓' : '○'}</span><span>${label}</span></li>`;
+  const gate = (ok, label) => `<li style="display:flex;gap:6px;align-items:flex-start"><span aria-hidden="true" style="color:${ok ? 'var(--teal-600)' : 'var(--ink-muted)'};font-weight:600">${ok ? '✓' : '○'}</span><span>${label}</span></li>`;
   function licenseSection(c) {
     const lt = (S.licenseTitles || []).find((l) => l.occupation_id === c.occupation);
     if (!lt) return '';
@@ -483,7 +483,7 @@
       <span class="small muted">ปิดเลขหลังบัตร (Laser ID) ได้ ไม่ต้องใช้ · ทีมงานใช้เวลาตรวจไม่เกิน 1 วันทำการ</span>
       <button class="btn primary" type="submit" id="kycSubmit">ส่งยืนยันตัวตน</button></form>`);
     $('kycForm').onsubmit = async (ev) => {
-      ev.preventDefault(); const f = ev.target; $('kycSubmit').disabled = true; toast('กำลังอัปโหลด…');
+      ev.preventDefault(); const f = ev.target; $('kycSubmit').disabled = true; toast('กำลังอัปโหลด…', 'info');
       try {
         const [card, selfie] = await Promise.all([upload('private-docs', S.user.id, f.elements.card.files[0], 'idcard'), upload('private-docs', S.user.id, f.elements.selfie.files[0], 'selfie')]);
         const ok = await rpc('submit_kyc', { p_legal_name: f.elements.name.value.trim(), p_phone: f.elements.phone.value.trim(), p_id_card_path: card, p_selfie_path: selfie }, 'ส่งเอกสารแล้ว รอทีมงานตรวจ');
