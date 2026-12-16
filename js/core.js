@@ -258,7 +258,7 @@
     $('hCrystalPill').setAttribute('aria-label', 'Crystal ' + num(w.crystal) + ' — เพชร ใช้สุ่มการ์ด');
     $('bellCount').textContent = S.unread > 9 ? '9+' : S.unread; $('bellCount').classList.toggle('hidden', !S.unread);
     $('adminLink').classList.toggle('hidden', !S.isStaff);
-    renderKycBanner(); navBadges();
+    renderKycBanner(); navBadges(); watchLevel(p);
     for (const r of renderers) { try { r(); } catch (e) { console.error(e); } }
     if (S.openQuest && App.refreshQuestSheet) App.refreshQuestSheet();
   }
@@ -302,6 +302,7 @@
 
   /* ---------- tabs and routing ---------- */
   function setTab(tab) {
+    if (celEl && tab !== S.tab && Date.now() - celAt > 400) celDone('route'); // a new screen ends the celebration
     S.tab = tab;
     document.querySelectorAll('nav.tabs button').forEach((x) => x.setAttribute('aria-current', x.dataset.tab === tab ? 'page' : 'false'));
     ['board', 'char', 'deck', 'guild', 'wallet'].forEach((t) => $('view-' + t).classList.toggle('hidden', t !== tab));
@@ -310,6 +311,7 @@
     window.scrollTo({ top: 0 });
   }
   function setQsub(sub) {
+    if (celEl && sub !== S.qsub && Date.now() - celAt > 400) celDone('route');
     S.qsub = sub;
     $('view-board').classList.toggle('in-sub', sub === 'plan' && S.psub !== 'day' && S.psub !== 'habit');
     document.querySelectorAll('[data-qsub]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.qsub === sub));
@@ -331,7 +333,7 @@
     else if (h === 'career') { setTab('char'); setTimeout(() => { const el = $('careerSection'); if (el && el.scrollIntoView) el.scrollIntoView(); }, 100); }
     else if (['board', 'char', 'deck', 'guild', 'wallet'].includes(h)) setTab(h);
   }
-  window.addEventListener('hashchange', () => { if (!pendingBack) route(); });
+  window.addEventListener('hashchange', () => { if (celEl) celDone('hash'); if (!pendingBack) route(); });
   document.querySelector('nav.tabs').onclick = (ev) => { const b = ev.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); };
   document.querySelectorAll('[data-qsub]').forEach((b) => { b.onclick = () => setQsub(b.dataset.qsub); });
 
@@ -365,8 +367,10 @@
       // a sheet / dialog opened while we were going back: give it its entry now (sheet first, dialog on top)
       if (!$('sheet').classList.contains('hidden') && !sheetPushed) sheetPushed = push();
       if (askOpen && !askPushed) askPushed = push();
+      if (celEl && !celPushed) celPushed = push();
       return;
     }
+    if (celEl) { celDone('back'); return; } // the celebration banner is the top-most layer
     if (askOpen) { askDone(false, true); return; } // Back closes the top-most layer only
     if (!$('sheet').classList.contains('hidden')) closeSheet(true);
   });
@@ -716,9 +720,11 @@
       }
       if (inRecovery) return; // stay on the "set new password" screen until resetForm is submitted
       if (u && (!S.user || S.user.id !== u.id)) {
+        clearTimeout(lvTimer); // a pending level banner belongs to the previous account
         S.user = u; $('authView').classList.add('hidden'); $('appView').classList.remove('hidden');
         setTimeout(async () => { await refresh(); subscribe(); route(); }, 0);
       } else if (!u) {
+        clearTimeout(lvTimer); lvSeen = { uid: null, lv: 0 };
         S.user = null; S.profile = null; S.wallet = null;
         if (S.channel) { sb.removeChannel(S.channel); S.channel = null; }
         $('appView').classList.add('hidden'); $('authView').classList.remove('hidden'); setMode('login');
@@ -727,9 +733,195 @@
     setInterval(() => { if (S.user && S.tab === 'board') render(); }, 60000);
   }
 
+  /* ==== P3 Builder I: game-feel foundations (App.icon, App.celebrate) ====
+   * App.icon(name, size = 20) -> string
+   *   Inline SVG (viewBox 24, stroke/fill = currentColor, aria-hidden, no network). Unknown name -> '' so callers can
+   *   fall back:  (App.icon && App.icon('str')) || '💪'
+   *   Stats:      str (fist) · agi (winged boot) · vit (heart) · int (book) · dex (target) · luk (clover)
+   *   Categories: home · work · study · health · online · delivery · fight
+   *   Items/UI:   coin · crystal · star · lock · key · sword · shield · scroll · check · chest · paw · bolt · plus
+   *   Aliases (quest CATS keys): general→scroll · tutor→study · repair→work · electric→bolt · family→home
+   *   Output: <svg class="ico ico-NAME" width=size height=size ...>. Colour it with CSS `color`.
+   *
+   * App.celebrate({ kind, title, sub, exp, gold, crystal }) -> Promise<'tap'|'time'|'back'|'route'|'dup'>
+   *   kind     'quest' | 'level' | 'card' | 'win'   -> banner 'QUEST CLEAR' | 'LEVEL UP' | 'NEW CARD' | 'VICTORY'
+   *   title    Thai headline (default per kind, e.g. 'เควสต์สำเร็จ!'; level -> 'เลเวลอัป! Lv.N')
+   *   sub      optional Thai line under the title (escaped)
+   *   exp / gold / crystal   numbers > 0 are shown with a ~800ms count-up; coins fly to the header .coin.g / .coin.c
+   *            (EXP stars fly to the header EXP bar). Reduced motion: static banner, final numbers, no flying coins.
+   *   Full-screen overlay (role=dialog). Tap anywhere / 'ไปต่อ' / Esc / Enter / phone Back / 2.8s dismisses it.
+   *   Safe while a sheet or App.ask is open (stacks on top). Calls made while one is showing are queued and play in order.
+   *   Auto-dismissed on route change (tab switch / hash change). Never rejects.
+   *   level    optional (kind 'level'): the level reached; defaults to App.S.profile.base_level
+   *   Level-ups are detected in core (render() compares profile.base_level between refreshes) — you don't need to call
+   *   kind:'level' yourself; if you do, a second banner for the same level is dropped (resolves 'dup').
+   */
+  const IC = {
+    str: '<path d="M6 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v4.5a6.5 6.5 0 0 1-6.5 6.5h-.5A6 6 0 0 1 6 15z"/><path d="M9.7 8v4M13.3 8v4M16.6 8.3v3.7"/><path d="M6 12.5h4.5a1.75 1.75 0 0 1 0 3.5H8.5"/>',
+    agi: '<path d="M6 3.5h5v9l6.3 2.1A2.4 2.4 0 0 1 19 17v2.5H6z"/><path d="M6 16.5h13"/><path d="M11 7.5c2.4-2.6 6.4-3.6 10-2.6-1.5 1-2.6 1.6-4.1 1.8 1.4.3 2.4.9 3.2 1.8-2.6.4-5.3.3-9.1-.5"/>',
+    vit: '<path d="M12 20.5S4 16 4 9.6A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 8 2.2C20 16 12 20.5 12 20.5z"/><path d="M7.5 12h2.2l1.3-2.3 2 4.4 1.3-2.1h2.2"/>',
+    int: '<path d="M3 5h6a3 3 0 0 1 3 3v12a2.2 2.2 0 0 0-2.2-2H3z"/><path d="M21 5h-6a3 3 0 0 0-3 3v12a2.2 2.2 0 0 1 2.2-2H21z"/>',
+    dex: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.8"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><path d="M12 1.8v3M12 19.2v3M1.8 12h3M19.2 12h3"/>',
+    luk: '<path d="M9 7a3 3 0 0 1 6 0 3 3 0 0 1 0 6 3 3 0 0 1-6 0 3 3 0 0 1 0-6z"/><path d="M9 7l3 3 3-3M9 13l3-3 3 3"/><path d="M12 16c.4 2.4 1.8 4 4 5"/>',
+    home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/><path d="M10 20v-5.5h4V20"/>',
+    work: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5.2A1.2 1.2 0 0 1 10.2 4h3.6A1.2 1.2 0 0 1 15 5.2V7"/><path d="M3 12.5h18"/><path d="M10.5 11.5h3v2.5h-3z"/>',
+    study: '<path d="M2 9.5 12 4.5l10 5-10 5z"/><path d="M6 11.5V16c3.2 2.6 8.8 2.6 12 0v-4.5"/><path d="M21.5 10v5"/>',
+    health: '<path d="M9.5 3.5h5v6h6v5h-6v6h-5v-6h-6v-5h6z"/>',
+    online: '<rect x="3" y="4" width="18" height="12.5" rx="2"/><path d="M8 20.5h8M12 16.5v4"/><path d="M8.5 9.8a5 5 0 0 1 7 0"/><path d="M10.4 12a2.2 2.2 0 0 1 3.2 0"/>',
+    delivery: '<path d="M12 3 20 7v10l-8 4-8-4V7z"/><path d="M4 7l8 4 8-4M12 11v10"/><path d="M8 5l8 4"/>',
+    fight: '<path d="M4 4l9.5 9.5M20 4l-9.5 9.5"/><path d="M10.8 16.2l5.4-5.4M13.2 16.2 7.8 10.8"/><path d="M15 15l4.5 4.5M9 15l-4.5 4.5"/>',
+    coin: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5.5"/><path d="M12 9.2v5.6"/>',
+    crystal: '<path d="M7 3.5h10l4 5.5-9 11.5L3 9z"/><path d="M3 9h18M9.5 3.5 12 9l2.5-5.5M12 20.5 9 9M12 20.5 15 9"/>',
+    star: '<path d="M12 3.2l2.7 5.5 6 .9-4.35 4.25 1 6-5.35-2.85-5.35 2.85 1-6L3.3 9.6l6-.9z"/>',
+    lock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/>',
+    key: '<circle cx="7.5" cy="15.5" r="4"/><path d="M10.4 12.6 20 3"/><path d="M16 7l2.5 2.5M13.8 9.2l2 2"/>',
+    sword: '<path d="M20.5 3.5l-.8 4.3-9.4 9.4-3.5-3.5 9.4-9.4z"/><path d="M5 12.2l6.8 6.8"/><path d="M8.2 17.3 4 21.5"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.8 10.5 12 13.7l3.2-3.2"/>',
+    scroll: '<path d="M8 4h10.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 4a2.5 2.5 0 0 0-2.5 2.5V17"/><path d="M16 6.5V18a2.5 2.5 0 0 1-2.5 2.5H5a2.5 2.5 0 0 1-2.5-2.5v-1h11V18a2.5 2.5 0 0 0 2.5 2.5"/><path d="M8.5 9h4.5M8.5 12.5h4.5"/>',
+    check: '<path d="M4.5 12.5l4.8 4.8L19.5 7"/>',
+    chest: '<path d="M3.5 11V9.2A4.2 4.2 0 0 1 7.7 5h8.6a4.2 4.2 0 0 1 4.2 4.2V11"/><rect x="3" y="11" width="18" height="9" rx="1.5"/><path d="M8 5.2V20M16 5.2V20"/><rect x="10.3" y="9.8" width="3.4" height="4.4" rx="1" fill="currentColor"/>',
+    paw: '<ellipse cx="5.6" cy="11" rx="1.9" ry="2.4" fill="currentColor" stroke="none"/><ellipse cx="9.2" cy="6.6" rx="1.9" ry="2.5" fill="currentColor" stroke="none"/><ellipse cx="14.8" cy="6.6" rx="1.9" ry="2.5" fill="currentColor" stroke="none"/><ellipse cx="18.4" cy="11" rx="1.9" ry="2.4" fill="currentColor" stroke="none"/><path d="M12 12.5c-3 0-5.6 3.2-5.6 5.4 0 1.5 1.2 2.3 2.6 2 1-.2 1.9-.6 3-.6s2 .4 3 .6c1.4.3 2.6-.5 2.6-2 0-2.2-2.6-5.4-5.6-5.4z" fill="currentColor" stroke="none"/>',
+    bolt: '<path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>'
+  };
+  const IC_ALIAS = { general: 'scroll', tutor: 'study', repair: 'work', electric: 'bolt', family: 'home' };
+  function icon(name, size) {
+    const k = IC[name] ? name : IC_ALIAS[name], d = k && IC[k]; if (!d) return '';
+    const s = Math.max(8, Math.min(256, Number(size) || 20));
+    return `<svg class="ico ico-${k}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+  }
+
+  const reduced = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const CEL = {
+    quest: { en: 'QUEST CLEAR', th: 'เควสต์สำเร็จ!', ico: 'scroll', seal: 'red' },
+    level: { en: 'LEVEL UP', th: 'เลเวลอัป!', ico: 'star', seal: 'teal' },
+    card: { en: 'NEW CARD', th: 'ได้การ์ดใหม่!', ico: 'crystal', seal: 'purple' },
+    win: { en: 'VICTORY', th: 'ชนะแล้ว!', ico: 'sword', seal: 'brown' }
+  };
+  const celQ = []; let celCur = null, celEl = null, celAt = 0, celTimer = 0, celRaf = 0, celPushed = false, celReturn = null, celSeq = 0, celLastLevel = 0;
+  function celebrate(o) {
+    o = o || {};
+    if (o.kind === 'level') { // one banner per level reached (core's auto-detect + a manual call never double up)
+      const lv = Number(o.level || (S.profile && S.profile.base_level)) || 0;
+      if (lv && lv === celLastLevel) return Promise.resolve('dup');
+      celLastLevel = lv;
+    }
+    return new Promise((res) => { celQ.push({ o, res }); if (!celCur) celNext(); });
+  }
+  function celNext() { const it = celQ.shift(); if (!it) return; celCur = it; try { celShow(it.o); } catch (e) { console.error(e); celCur = null; it.res('time'); celNext(); } }
+  const celIco = (t) => t === 'gold' ? '<span class="coin-ico g" aria-hidden="true">G</span>'
+    : t === 'crystal' ? '<span class="coin-ico c" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 6-7 12-7-12z"/></svg></span>'
+      : `<span class="cel-star" aria-hidden="true">${icon('star', 18)}</span>`;
+  function celShow(o) {
+    const k = CEL[o.kind] ? o.kind : 'quest', K = CEL[k], rm = reduced(), id = 'cel' + (++celSeq);
+    const n = (v) => Math.max(0, Math.round(Number(v) || 0));
+    const rows = [['exp', n(o.exp), 'EXP'], ['gold', n(o.gold), 'Gold'], ['crystal', n(o.crystal), 'Crystal']].filter((r) => r[1] > 0);
+    const lv = S.profile && S.profile.base_level;
+    const title = o.title || (k === 'level' && lv ? `เลเวลอัป! Lv.${lv}` : K.th);
+    const sub = o.sub != null ? o.sub : (k === 'level' ? (o.points > 0 ? `ได้แต้มสถานะ +${num(o.points)} — ไปแจกได้ที่หน้าตัวละคร` : 'ได้แต้มสถานะเพิ่ม — ไปแจกได้ที่หน้าตัวละคร') : '');
+    const sr = [title, sub, rows.map(([, v, l]) => `+${num(v)} ${l}`).join(' ')].filter(Boolean).join(' · ');
+    const el = document.createElement('div');
+    el.className = 'cel cel-' + k + (rm ? ' cel-rm' : '');
+    el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', id + 't'); el.setAttribute('aria-describedby', id + 'd');
+    el.innerHTML = `<div class="cel-rays" aria-hidden="true"></div>
+      <div class="cel-scroll">
+        <span class="seal ${K.seal} cel-seal" aria-hidden="true">${icon(K.ico, 26)}</span>
+        <div class="cel-en" aria-hidden="true">${K.en}</div>
+        <h2 class="cel-th" id="${id}t">${esc(title)}</h2>
+        ${sub ? `<p class="cel-sub">${esc(sub)}</p>` : ''}
+        ${rows.length ? `<div class="cel-gain" aria-hidden="true">${rows.map(([t, v, l]) => `<span class="cel-n cel-${t}">${celIco(t)}<b class="num" data-n="${v}">+${rm ? num(v) : 0}</b><small>${l}</small></span>`).join('')}</div>` : ''}
+        <p class="cel-sr" id="${id}d" aria-live="polite">${esc(sr)}</p>
+        <button type="button" class="btn primary cel-ok">แตะเพื่อไปต่อ</button>
+      </div>`;
+    document.body.appendChild(el);
+    celEl = el; celAt = Date.now();
+    const a = document.activeElement; if (!celReturn && a && a !== document.body && !a.closest('.cel')) celReturn = a;
+    el.addEventListener('click', () => { if (Date.now() - celAt > 250) celDone('tap'); });
+    if (!celPushed && !pendingBack) celPushed = push();
+    setTimeout(() => { if (celEl === el) { const b = el.querySelector('.cel-ok'); if (b) b.focus({ preventScroll: true }); } }, 30);
+    celTimer = setTimeout(() => celDone('time'), 2800);
+    if (rm) return;
+    // count-up over ~800ms, then coins fly to the header pills
+    const bs = [...el.querySelectorAll('.cel-gain b[data-n]')], t0 = performance.now() + 250;
+    const tick = (t) => {
+      if (celEl !== el) return;
+      const p = Math.min(1, Math.max(0, (t - t0) / 800)), e = 1 - Math.pow(1 - p, 3);
+      bs.forEach((b) => { b.textContent = '+' + num(Math.round(Number(b.dataset.n) * e)); });
+      if (p < 1) celRaf = requestAnimationFrame(tick);
+    };
+    celRaf = requestAnimationFrame(tick);
+    setTimeout(() => { if (celEl === el) celCoins(el, rows); }, 380);
+  }
+  function celTarget(t) {
+    const sel = t === 'gold' ? '.hud .coin.g, .coin.g' : t === 'crystal' ? '.hud .coin.c, .coin.c' : '#hExpBar';
+    const e = document.querySelector(sel), r = e && e.getBoundingClientRect();
+    return r && r.width > 0 && r.bottom > 0 ? { el: e, x: r.left + Math.min(r.width / 2, 16), y: r.top + r.height / 2 } : null;
+  }
+  function celCoins(el, rows) {
+    if (!el.animate) return;
+    const src = (el.querySelector('.cel-gain') || el.querySelector('.cel-scroll')).getBoundingClientRect();
+    const sx = src.left + src.width / 2, sy = src.top + src.height / 2;
+    const W = { gold: 3, crystal: 2, exp: 1 }, have = rows.map((r) => r[0]);
+    const kinds = []; const total = 12, wsum = have.reduce((s, t) => s + W[t], 0);
+    if (!have.length) for (let i = 0; i < total; i++) kinds.push('burst');
+    else have.forEach((t, j) => { const c = j === have.length - 1 ? total - kinds.length : Math.max(1, Math.round(total * W[t] / wsum)); for (let i = 0; i < c; i++) kinds.push(t); });
+    const hit = new Set();
+    kinds.forEach((t, i) => {
+      const c = document.createElement('span'); c.className = 'cel-coin'; c.setAttribute('aria-hidden', 'true');
+      c.innerHTML = t === 'burst' ? `<span class="cel-star">${icon('star', 18)}</span>` : celIco(t);
+      document.body.appendChild(c);
+      const ang = (Math.PI * 2 * i) / kinds.length + Math.random() * 0.4, rad = 50 + Math.random() * 40;
+      const mx = sx + Math.cos(ang) * rad, my = sy + Math.sin(ang) * rad * 0.8;
+      const tg = t === 'burst' ? null : celTarget(t);
+      const tx = tg ? tg.x : mx + Math.cos(ang) * 60, ty = tg ? tg.y : my + Math.sin(ang) * 60;
+      const dur = tg ? 900 + Math.random() * 250 : 700, delay = i * 45;
+      const kf = [
+        { transform: `translate(${sx}px,${sy}px) scale(.4)`, opacity: 0 },
+        { transform: `translate(${mx}px,${my}px) scale(1.15)`, opacity: 1, offset: 0.28 },
+        { transform: `translate(${tx}px,${ty}px) scale(${tg ? 0.75 : 0.6})`, opacity: tg ? 1 : 0, offset: tg ? 0.9 : 1 }
+      ];
+      if (tg) kf.push({ transform: `translate(${tx}px,${ty}px) scale(.4)`, opacity: 0 });
+      const an = c.animate(kf, { duration: dur, delay, easing: 'cubic-bezier(.45,.05,.55,.95)', fill: 'both' });
+      an.onfinish = an.oncancel = () => c.remove();
+      setTimeout(() => c.remove(), dur + delay + 200);
+      if (tg && !hit.has(tg.el)) {
+        hit.add(tg.el);
+        setTimeout(() => { try { tg.el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.18)' }, { transform: 'scale(1)' }], { duration: 320, iterations: 2 }); } catch (_) { /* optional */ } }, delay + dur * 0.9);
+      }
+    });
+  }
+  function celDone(how) {
+    const it = celCur, el = celEl; if (!it || !el) return;
+    clearTimeout(celTimer); cancelAnimationFrame(celRaf);
+    celEl = null; celCur = null;
+    el.classList.add('out'); setTimeout(() => el.remove(), reduced() ? 0 : 220);
+    // our history entry: drop it unless the browser already left it (Back / hash navigation)
+    if (celPushed) { celPushed = false; if (how !== 'back' && how !== 'hash') goBack(); }
+    const more = how !== 'route' && how !== 'hash' && celQ.length > 0;
+    if (!more) { const r = celReturn; celReturn = null; if (r && r.isConnected && r.focus) { try { r.focus({ preventScroll: true }); } catch (_) { /* ignore */ } } }
+    it.res(how === 'hash' ? 'route' : how);
+    if (how === 'route' || how === 'hash') celQ.splice(0).forEach((q) => q.res('route'));
+    else if (more) setTimeout(celNext, 160);
+  }
+  // keys while the banner is up: captured on window so the sheet / ask handlers below don't also react
+  window.addEventListener('keydown', (e) => {
+    if (!celEl) return;
+    if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopImmediatePropagation(); celDone('tap'); }
+    else if (e.key === 'Tab') { e.preventDefault(); e.stopImmediatePropagation(); const b = celEl.querySelector('.cel-ok'); if (b) b.focus(); }
+  }, true);
+  // level-up detection between refreshes (not on first load or after switching account)
+  let lvSeen = { uid: null, lv: 0 }, lvTimer = 0;
+  function watchLevel(p) {
+    const uid = S.user && S.user.id, lv = Number(p.base_level) || 1;
+    if (lvSeen.uid !== uid) { clearTimeout(lvTimer); lvSeen = { uid, lv }; celLastLevel = lv; return; }
+    // 3 stat points per level gained (supabase/migrations/0004_quests_v2.sql)
+    if (lv > lvSeen.lv) { const gained = lv - lvSeen.lv; lvSeen.lv = lv; clearTimeout(lvTimer); lvTimer = setTimeout(() => celebrate({ kind: 'level', level: lv, points: 3 * gained, title: `เลเวลอัป! Lv.${lv}` }), 600); }
+    else if (lv < lvSeen.lv) lvSeen.lv = lv;
+  }
+
   window.App = {
     sb, S, CATS, RANKS, RANK_LABEL, TX, $, esc, num, ago, when, hours, rating, toast, errText, rpc, refresh, render,
     pop, loaders, renderers, navBadges, setTab, setQsub, openSheet, closeSheet, route, distanceKm, geolocate, parseMapsLink, mapsUrl, navUrl,
-    upload, signedUrl, promptpayPayload, qrSvg, boot, enablePush, tier, tierTag, ask
+    upload, signedUrl, promptpayPayload, qrSvg, boot, enablePush, tier, tierTag, ask, icon, celebrate
   };
 })();

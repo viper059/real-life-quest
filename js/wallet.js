@@ -4,6 +4,8 @@
   const OSTATUS = { pending: 'รอโอนเงิน', notified: 'แจ้งโอนแล้ว · รอตรวจสลิป', paid: 'สำเร็จ', rejected: 'ไม่ผ่าน', cancelled: 'ยกเลิก' };
   const KIND = { frame: 'กรอบโปรไฟล์', title: 'ฉายา', costume: 'ชุดแต่งตัว', boost: 'เพิ่มความสามารถ' };
   const SLOT = { head: 'หัว', body: 'ลำตัว', feet: 'เท้า', tool: 'เครื่องมือ', acc: 'เครื่องประดับ' };
+  // P3 Builder M: one icon set for the wallet chrome (emoji stay only as fallbacks if core's icon set is missing)
+  const ic = (name, size, fb) => (App.icon && App.icon(name, size || 20)) || fb || '';
   const baht = (n) => Number(n).toLocaleString('th-TH', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
   /* ---------- small shared helpers (Builder D) ---------- */
@@ -55,30 +57,33 @@
   const topupOpen = (cur) => rate(cur) > 0 && !!S.settings.promptpay_id;
 
   /* ---------- transactions as plain Thai sentences ---------- */
+  // [icon name, fallback emoji, sentence]
   const TXS = {
-    quest_escrow: ['🔒', 'ล็อกรางวัลเควสต์ไว้'], quest_paid: ['📜', 'จ่ายรางวัลเควสต์ให้ผู้รับงาน'], quest_reward: ['🏆', 'ได้รางวัลจากเควสต์'], quest_refund: ['↩️', 'ได้ Gold ของเควสต์คืน'],
-    post_fee: ['📌', 'จ่ายค่าลงประกาศงาน'], exchange_in: ['🔄', 'แลกเครดิตจากแอปอื่นเป็น Gold'],
-    guild_contribute: ['🛡️', 'สมทบกองทุนกิลด์'], guild_refund: ['↩️', 'ได้เงินกองทุนคืนตอนปิดกิลด์'], guild_claim_paid: ['🩹', 'ได้เงินช่วยเหลือจากกองทุนกิลด์'],
-    topup_gold: ['🪙', 'เติม Gold'], topup_crystal: ['💎', 'เติม Crystal'], crystal_sent: ['🎁', 'ส่ง Crystal ให้คนอื่น'], crystal_received: ['🎁', 'ได้รับ Crystal'],
-    shop_buy: ['🛍️', 'ซื้อของในร้าน'], habit_gold: ['✅', 'ได้ Gold จากกิจวัตร'], food_buy: ['🍜', 'ซื้ออาหาร'],
-    card_pack: ['🃏', 'สุ่มการ์ดอาชีพ'], card_buy: ['🃏', 'ซื้อการ์ดอาชีพ'], card_dupe: ['♻️', 'ได้ Crystal คืนจากการ์ดซ้ำ']
+    quest_escrow: ['lock', '🔒', 'ล็อกรางวัลเควสต์ไว้'], quest_paid: ['scroll', '📜', 'จ่ายรางวัลเควสต์ให้ผู้รับงาน'], quest_reward: ['star', '🏆', 'ได้รางวัลจากเควสต์'], quest_refund: ['scroll', '↩️', 'ได้ Gold ของเควสต์คืน'],
+    post_fee: ['scroll', '📌', 'จ่ายค่าลงประกาศงาน'], exchange_in: ['key', '🔄', 'แลกเครดิตจากแอปอื่นเป็น Gold'],
+    guild_contribute: ['shield', '🛡️', 'สมทบกองทุนกิลด์'], guild_refund: ['shield', '↩️', 'ได้เงินกองทุนคืนตอนปิดกิลด์'], guild_claim_paid: ['health', '🩹', 'ได้เงินช่วยเหลือจากกองทุนกิลด์'],
+    topup_gold: ['coin', '🪙', 'เติม Gold'], topup_crystal: ['crystal', '💎', 'เติม Crystal'], crystal_sent: ['chest', '🎁', 'ส่ง Crystal ให้คนอื่น'], crystal_received: ['chest', '🎁', 'ได้รับ Crystal'],
+    shop_buy: ['chest', '🛍️', 'ซื้อของในร้าน'], habit_gold: ['check', '✅', 'ได้ Gold จากกิจวัตร'], food_buy: ['coin', '🍜', 'ซื้ออาหาร'],
+    card_pack: ['star', '🃏', 'สุ่มการ์ดอาชีพ'], card_buy: ['star', '🃏', 'ซื้อการ์ดอาชีพ'], card_dupe: ['crystal', '♻️', 'ได้ Crystal คืนจากการ์ดซ้ำ']
   };
   function txRow(t) {
     const g = Number(t.gold_delta), l = Number(t.locked_delta), c = Number(t.crystal_delta);
     const sign = (n) => (n > 0 ? '+' : '−') + num(Math.abs(n));
     const amt = c ? sign(c) + ' C' : g ? sign(g) + ' G' : l ? sign(l) + ' G ล็อก' : '';
     const cls = c ? (c > 0 ? 'up-c' : 'down') : g > 0 ? 'up' : g < 0 ? 'down' : 'flat';
-    const [icon, text] = TXS[t.kind] || ['•', TX[t.kind] || t.kind];
-    return `<li class="dw-tx"><span class="dw-tx-ico" aria-hidden="true">${icon}</span>
+    const [name, fb, text] = TXS[t.kind] || ['coin', '•', TX[t.kind] || t.kind];
+    const dir = cls === 'flat' ? 'flat' : cls === 'down' ? 'down' : 'up';
+    return `<li class="dw-tx"><span class="dw-tx-ico ${dir}" aria-hidden="true">${ic(name, 20, fb)}</span>
       <div class="dw-tx-txt"><span>คุณ${esc(text)}</span><span class="small muted">${ago(t.created_at)}${t.note ? ' · “' + esc(t.note) + '”' : ''}</span></div>
       <span class="dw-amt ${cls}">${amt}</span></li>`;
   }
   function txList() {
-    if (!S.tx.length) return `<div class="dw-empty"><span aria-hidden="true">📭</span><b>ยังไม่มีความเคลื่อนไหว</b><span class="small muted">ทำกิจวัตรแรกของวันเพื่อรับ Gold เหรียญแรกของคุณ</span>
+    if (!S.tx.length) return `<div class="dw-empty"><span class="seal brown" aria-hidden="true">${ic('scroll', 24, '📭')}</span><b>ยังไม่มีความเคลื่อนไหว</b><span class="small muted">ทำกิจวัตรแรกของวันเพื่อรับ Gold เหรียญแรกของคุณ</span>
       <button class="btn primary" type="button" data-w="go-habits">ไปทำกิจวัตร</button></div>`;
     const head = S.tx.slice(0, 6), rest = S.tx.slice(6);
-    return `<ul class="dw-txlist">${head.map(txRow).join('')}</ul>
-      ${rest.length ? `<details class="dw-more"><summary>ดูรายการก่อนหน้า (${rest.length})</summary><ul class="dw-txlist">${rest.map(txRow).join('')}</ul></details>` : ''}`;
+    // ruled ledger paper: every row is a direct child (.ledger), older rows fold into a second sheet
+    return `<ul class="dw-txlist ledger">${head.map(txRow).join('')}</ul>
+      ${rest.length ? `<details class="dw-more" data-keep="txmore"><summary>ดูรายการก่อนหน้า (${rest.length})</summary><ul class="dw-txlist ledger">${rest.map(txRow).join('')}</ul></details>` : ''}`;
   }
 
   function renderWallet() { keepForms($('view-wallet'), paintWallet); }
@@ -87,26 +92,26 @@
     const openOrders = S.orders.filter((o) => ['pending', 'notified'].includes(o.status));
     const locked = Number(w.gold_locked);
     $('view-wallet').innerHTML = `
-      <div class="section"><div class="dw-hero">
-        <div class="dw-hero-head"><b>คลังสมบัติของฉัน</b><span class="dw-nowd">🔒 ถอนเป็นเงินจริงไม่ได้</span></div>
+      <div class="section"><div class="dw-hero frame">
+        <div class="dw-hero-head"><b>คลังสมบัติของฉัน</b><span class="dw-nowd">${ic('lock', 20, '🔒')} ถอนเป็นเงินจริงไม่ได้</span></div>
         <div class="dw-bal">
-          <div class="dw-coin gold"><span class="dw-ico" aria-hidden="true">🪙</span><span class="dw-lbl">Gold</span>
-            <span class="dw-num">${num(w.gold)}</span><span class="dw-sub">ซื้ออาหาร ของ ลงประกาศงาน</span></div>
-          <div class="dw-coin crystal"><span class="dw-ico" aria-hidden="true">💎</span><span class="dw-lbl">Crystal</span>
-            <span class="dw-num">${num(w.crystal)}</span><span class="dw-sub">ของรุ่นจำกัด · ส่งให้คนอื่นได้</span></div>
+          <div class="dw-coin gold"><span class="dw-ico" aria-hidden="true">${ic('coin', 32, '🪙')}</span><span class="dw-lbl">Gold</span>
+            <span class="dw-num num">${num(w.gold)}</span><span class="dw-sub">ซื้ออาหาร ของ ลงประกาศงาน</span></div>
+          <div class="dw-coin crystal"><span class="dw-ico" aria-hidden="true">${ic('crystal', 32, '💎')}</span><span class="dw-lbl">Crystal</span>
+            <span class="dw-num num">${num(w.crystal)}</span><span class="dw-sub">ของรุ่นจำกัด · ส่งให้คนอื่นได้</span></div>
         </div>
-        ${locked ? `<span class="dw-locked">🔒 ล็อกไว้ในเควสต์ครอบครัว ${num(locked)} G (คืนเมื่อเควสต์ยกเลิก)</span>` : ''}
+        ${locked ? `<span class="dw-locked">${ic('lock', 20, '🔒')} ล็อกไว้ในเควสต์ครอบครัว ${num(locked)} G (คืนเมื่อเควสต์ยกเลิก)</span>` : ''}
         <div class="dw-actions">
-          <button class="btn primary" type="button" data-w="topup-gold" ${topupOpen('gold') ? '' : 'disabled'}>🪙 เติม Gold</button>
-          <button class="btn crystal" type="button" data-w="topup-crystal" ${topupOpen('crystal') ? '' : 'disabled'}>💎 เติม Crystal</button>
-          <button class="btn sec wide" type="button" data-w="send" ${Number(w.crystal) > 0 ? '' : 'disabled'}>🎁 ส่ง Crystal ให้เพื่อน</button>
+          <button class="btn primary" type="button" data-w="topup-gold" ${topupOpen('gold') ? '' : 'disabled'}>${ic('coin', 20, '🪙')} เติม Gold</button>
+          <button class="btn crystal" type="button" data-w="topup-crystal" ${topupOpen('crystal') ? '' : 'disabled'}>${ic('crystal', 20, '💎')} เติม Crystal</button>
+          <button class="btn sec wide" type="button" data-w="send" ${Number(w.crystal) > 0 ? '' : 'disabled'}>${ic('chest', 20, '🎁')} ส่ง Crystal ให้เพื่อน</button>
         </div>
         ${Number(w.crystal) > 0 ? '' : '<span class="dw-why">ส่ง Crystal ได้เมื่อมี Crystal อย่างน้อย 1 C</span>'}
         ${!topupOpen('gold') && !topupOpen('crystal') ? '<span class="dw-why">ยังไม่เปิดเติมเงิน — ทีมงานกำลังตั้งค่าพร้อมเพย์ · ทำกิจวัตรเพื่อรับ Gold ฟรีได้ทุกวัน</span>'
           : `<span class="dw-why">${gr > 0 ? 'ราคาเติม 1 G = ' + gr + ' บาท' : 'ยังไม่เปิดขาย Gold'} · ${cr > 0 ? '1 C = ' + cr + ' บาท' : 'ยังไม่เปิดขาย Crystal'}</span>`}
       </div></div>
-      <div class="section"><h2 class="dw-h">📒 ความเคลื่อนไหวล่าสุด</h2><div class="card dw-txcard">${txList()}</div></div>
-      ${openOrders.length ? `<div class="section"><h2 class="dw-h">⏳ คำสั่งเติมเงินที่ค้างอยู่</h2><div class="card" style="padding:4px 14px">${openOrders.map((o) => `<div class="tx" style="flex-wrap:wrap">
+      <div class="section"><h2 class="dw-h ribbon-h">ความเคลื่อนไหวล่าสุด</h2><div class="dw-txcard">${txList()}</div></div>
+      ${openOrders.length ? `<div class="section"><h2 class="dw-h ribbon-h">คำสั่งเติมเงินที่ค้างอยู่</h2><div class="card" style="padding:4px 14px">${openOrders.map((o) => `<div class="tx" style="flex-wrap:wrap">
         <div style="flex:1 1 180px;min-width:0"><b>${num(o.units)} ${o.currency === 'gold' ? 'G' : 'C'}</b> · ${baht(o.amount_thb)} บาท<div class="small muted">รหัส ${esc(o.ref_code)} · ${OSTATUS[o.status]} · ${ago(o.created_at)}</div></div>
         ${o.status === 'pending' ? `<button class="btn action sm" data-order="${o.id}">ชำระ/แนบสลิป</button><button class="btn sec sm" data-ocancel="${o.id}">ยกเลิก</button>` : ''}</div>`).join('')}</div></div>` : ''}
       ${(S.partners || []).length ? `<div class="section"><div class="card stack"><b>แลกเครดิตจากแอปอื่นเป็น Gold</b>
@@ -118,7 +123,7 @@
       </div></div>` : ''}
       ${shopSection(w)}
       <div class="section dw-folds">
-        <details class="card dw-fold" data-keep="explain"><summary><span aria-hidden="true">❓</span> Gold/Crystal คืออะไร?</summary>
+        <details class="card dw-fold" data-keep="explain"><summary><span class="dw-fico" aria-hidden="true">${ic('scroll', 20, '❓')}</span> Gold/Crystal คืออะไร?</summary>
           <ul class="dw-explain">
             <li><b>Gold</b> เงินในแอป (คล้าย Robux) หาได้ฟรีจากการทำกิจวัตรทุกวัน หรือเติมด้วยพร้อมเพย์ · ใช้ซื้ออาหาร ของในร้าน ลงประกาศงาน และมอบเควสต์ให้ลูก · ส่งต่อให้คนอื่นไม่ได้</li>
             <li><b>Crystal</b> สกุลพิเศษ ใช้ซื้อของรุ่นจำกัด ส่งให้ลูกหลานหรือใครก็ได้ (วันละไม่เกิน ${num(S.settings.crystal_daily_transfer_max || 5000)} C)</li>
@@ -134,7 +139,7 @@
   function payoutSection() {
     const pp = (S.priv && S.priv.promptpay_id) || '';
     const masked = pp ? '••••' + esc(String(pp).slice(-4)) : '';
-    return `<details class="card dw-fold" data-keep="payout"><summary><span aria-hidden="true">🏦</span> ตั้งค่ารับเงินบาท (PromptPay)${masked ? `<span class="dw-fold-note">ตั้งแล้ว ${masked}</span>` : '<span class="dw-fold-note">ยังไม่ได้ตั้ง</span>'}</summary>
+    return `<details class="card dw-fold" data-keep="payout"><summary><span class="dw-fico" aria-hidden="true">${ic('work', 20, '🏦')}</span> ตั้งค่ารับเงินบาท (PromptPay)${masked ? `<span class="dw-fold-note">ตั้งแล้ว ${masked}</span>` : '<span class="dw-fold-note">ยังไม่ได้ตั้ง</span>'}</summary>
       <form class="stack" id="payoutForm" style="gap:8px;margin-top:10px">
         <span class="small muted">ค่าจ้างงานเป็นเงินบาทที่ผู้จ้างโอนให้คุณตรง ไม่ผ่านแอป และไม่เกี่ยวกับ Gold/Crystal · ผู้จ้างเห็น QR ที่มียอดเงินเมื่องานของคุณเสร็จเท่านั้น</span>
         <div class="row" style="align-items:flex-end"><label class="f" style="flex:1 1 200px">เบอร์ 10 หลัก หรือเลขบัตรประชาชน 13 หลัก<input name="pp" inputmode="numeric" autocomplete="off" value="${esc(pp)}"></label>
@@ -143,11 +148,11 @@
   // Crystal shop: with fewer than 2 items it folds into one tappable row
   function shopSection(w) {
     const items = S.shop.filter((i) => i.active || S.myItems[i.id]).sort((a, b) => tier(a.tier).ord - tier(b.tier).ord || a.sort - b.sort);
-    const body = `<div class="dw-tiers small">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="rchip rc-off" title="ยังไม่เปิด">🔒 ${esc(t.label)}</span>`).join('')}</div>
+    const body = `<div class="dw-tiers small">ระดับไอเทม: ${S.tiers.map((t) => t.obtainable ? tierTag(t.id) : `<span class="rchip rc-off" title="ยังไม่เปิด">${ic('lock', 20, '🔒')} ${esc(t.label)}</span>`).join('')}</div>
         <span class="small muted">ตอนนี้หาได้สูงสุดระดับอีปิก · ระดับเลเจนด์ขึ้นไปยังไม่เปิด</span>
         <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))">${items.map((i) => shopCard(i, w)).join('') || '<div class="empty">ร้านยังไม่เปิด</div>'}</div>`;
-    if (items.length >= 2) return `<div class="section"><div class="row between"><h2 class="dw-h">🛍️ ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>${body}</div>`;
-    return `<div class="section"><details class="card dw-fold" data-keep="shop"><summary><span aria-hidden="true">🛍️</span> ร้านค้า<span class="dw-fold-note">${items.length ? `มี ${items.length} ชิ้น` : 'ยังไม่มีของ'}</span></summary>
+    if (items.length >= 2) return `<div class="section"><div class="row between"><h2 class="dw-h ribbon-h">ร้านค้า Crystal</h2><span class="small muted">ชุดแต่งตัว ฉายา กรอบโปรไฟล์ และไอเทมเพิ่มความสามารถ</span></div>${body}</div>`;
+    return `<div class="section"><details class="card dw-fold" data-keep="shop"><summary><span class="dw-fico" aria-hidden="true">${ic('chest', 20, '🛍️')}</span> ร้านค้า<span class="dw-fold-note">${items.length ? `มี ${items.length} ชิ้น` : 'ยังไม่มีของ'}</span></summary>
       <div class="stack" style="gap:8px;margin-top:10px">${body}</div></details></div>`;
   }
   function shopCard(i, w) {
@@ -156,10 +161,10 @@
     const cur = i.currency === 'crystal' ? 'crystal' : 'gold', have = Number(w[cur]);
     const soldOut = i.stock && i.sold >= i.stock, short = i.price && have < i.price;
     const why = !own && i.active && i.price ? (soldOut ? 'ของหมดแล้ว' : short ? `${cur === 'crystal' ? 'Crystal' : 'Gold'} ไม่พอ (ขาด ${num(i.price - have)} ${cur === 'crystal' ? 'C' : 'G'})` : '') : '';
-    return `<article class="card stack${t.glow ? ' tier-glow' : ''} tier-${esc(t.id)}" style="gap:6px;border-color:${own && own.equipped ? 'var(--teal-600)' : t.color};border-width:2px">
+    return `<article class="frame light dw-item stack${t.glow ? ' tier-glow' : ''} tier-${esc(t.id)}${own && own.equipped ? ' on' : ''}" style="--tier:${esc(t.color)}">
             <div class="row between"><span class="row" style="gap:4px">${tierTag(i.tier)}<span class="tag" style="background:var(--parchment-200);color:var(--ink-soft)">${KIND[i.kind] || ''}${i.slot ? ' · ' + (SLOT[i.slot] || 'อื่น ๆ') : ''}</span></span>${i.kind === 'frame' && i.data && i.data.color ? `<span aria-hidden="true" style="width:18px;height:18px;border-radius:50%;border:3px solid ${esc(i.data.color)}"></span>` : ''}</div>
             <b>${esc(i.name)}</b><span class="small muted">${esc(i.description || '')}</span>
-            <div class="row between dash" style="margin-top:auto"><span><span class="gold" style="${cur === 'crystal' ? 'color:var(--crystal-ink)' : ''}">${i.price ? num(i.price) + (cur === 'crystal' ? ' C' : ' G') : 'รางวัล'}</span>${i.stock ? `<span class="small muted"> · เหลือ ${num(Math.max(0, i.stock - i.sold))}/${num(i.stock)}</span>` : ''}</span>
+            <div class="row between dash" style="margin-top:auto"><span><span class="price-ribbon${cur === 'crystal' ? ' c' : ''}">${i.price ? ic(cur === 'crystal' ? 'crystal' : 'coin', 20, '') + ' ' + num(i.price) + (cur === 'crystal' ? ' C' : ' G') : 'รางวัล'}</span>${i.stock ? `<span class="small muted"> · เหลือ ${num(Math.max(0, i.stock - i.sold))}/${num(i.stock)}</span>` : ''}</span>
               ${!own ? (i.active && i.price ? `<button class="btn primary sm" data-buy="${i.id}" ${why ? 'disabled' : ''}>ซื้อ</button>` : '') : i.kind === 'boost' ? '<span class="small" style="color:var(--teal-ink)">ใช้งานอยู่</span>'
                 : `<button class="btn ${own.equipped ? 'sec' : 'action'} sm" data-equip="${i.id}" data-on="${own.equipped ? 0 : 1}">${own.equipped ? 'ถอด' : 'ใส่'}</button>`}</div>
             ${why ? `<span class="dw-why dark">${why}</span>` : ''}</article>`;
@@ -219,7 +224,7 @@
     const have = Number(S.wallet.crystal), max = Number(S.settings.crystal_daily_transfer_max || 5000);
     const presets = [10, 50, 100, 500];
     openSheet('ส่ง Crystal ให้เพื่อน', `<form id="sendForm" class="stack dsheet" novalidate>
-      <div class="dw-have"><span aria-hidden="true">💎</span> คุณมี <b>${num(have)} C</b></div>
+      <div class="dw-have"><span aria-hidden="true">${ic('crystal', 20, '💎')}</span> คุณมี <b>${num(have)} C</b></div>
       <label class="f">ชื่อผู้ใช้ของผู้รับ<input name="to" required pattern="[A-Za-z0-9_]{3,20}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="เช่น somchai_99" value="${esc(pre.to || to || '')}"></label>
       <div class="stack" style="gap:6px"><span class="small" style="color:var(--ink-soft)">จำนวนที่จะส่ง</span>
         <div class="row">${presets.map((n) => `<button type="button" class="pill" data-amt="${n}" ${n > have ? 'disabled' : ''}>${num(n)} C</button>`).join('')}</div></div>

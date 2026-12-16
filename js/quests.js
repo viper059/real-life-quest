@@ -91,6 +91,18 @@
     }
     return { kind: 'sec', text: 'ดูรายละเอียด' };
   }
+  // Bounty-poster wax seal: red = urgent, teal = home/family, purple = online, brown = everything else.
+  const ico = (k, s) => (App.icon && App.icon(k, s)) || '';
+  const sealOf = (q) => {
+    const tone = urgentLeft(q) > 0 ? 'red' : ['home', 'family'].includes(q.category) ? 'teal' : q.remote ? 'purple' : 'brown';
+    const k = q.remote && (q.category === 'general' || !CATS[q.category]) ? 'online' : q.category;
+    return { tone, html: ico(k, 24) || ico('scroll', 24) || '📜' };
+  };
+  // Reward on the gold price ribbon (top-right edge of the poster). Width hint keeps the first row clear of it.
+  const priceOf = (q) => {
+    const fam = !!q.family_id, n = num(fam ? q.reward_gold : q.wage_baht);
+    return { w: 34 + n.length * 10 + (fam ? 14 : 12), html: `<span class="price-ribbon edge qb-price"><span class="qsr">${fam ? 'รางวัล' : 'ค่าจ้าง'} </span><b class="num">${n}</b><span class="qb-cur" aria-hidden="true">${fam ? 'G' : '฿'}</span><span class="qsr"> ${fam ? 'Gold' : 'บาท'}</span></span>` };
+  };
   function questCard(q, ctx) {
     const c = CATS[q.category] || CATS.general, mins = urgentLeft(q), urgent = mins > 0, cta = cardCta(q, ctx);
     const card = q.reward_card ? (S.cards || []).find((x) => x.id === q.reward_card) : null;
@@ -98,13 +110,15 @@
     const meta = [distText(q), '⏱ ' + hours(q.est_minutes),
       ctx === 'board' || ctx === 'applied' ? '👤 ' + esc(nameOf(q.poster)) + ' · ' + rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count) : '',
       q.due_at ? '📅 ส่งภายใน ' + when(q.due_at) : ''].filter(Boolean);
-    const locked = cta.kind === 'lock';
+    const locked = cta.kind === 'lock', seal = sealOf(q), price = priceOf(q);
     // locked: a ghost button that says how to unlock (opening the quest shows the unlock step) — never a dead end
     const btn = locked ? `<span class="btn qb-cta qb-unlock"><span aria-hidden="true">🔓</span><span>ปลดล็อก: ${esc(cta.text)}</span></span>`
       : ['wait', 'done'].includes(cta.kind) ? `<span class="qb-wait${cta.kind === 'done' ? ' ok' : ''}">${esc(cta.text)}</span>`
         : `<span class="btn ${cta.kind} qb-cta">${esc(cta.text)}</span>`;
-    return `<button type="button" class="card q qb${urgent ? ' is-urgent' : ''}${locked ? ' is-locked' : ''}" data-quest="${q.id}">
-      ${locked ? '<span class="qb-lockbadge" aria-hidden="true">🔒</span><span class="qsr">ยังรับไม่ได้ · </span>' : ''}
+    return `<button type="button" class="card q qb qb-bounty${urgent ? ' is-urgent' : ''}${locked ? ' is-locked' : ''}" data-quest="${q.id}" style="--qb-rib:${price.w}px">
+      <span class="seal ${locked ? 'brown' : seal.tone} qb-seal" aria-hidden="true">${seal.html}</span>
+      ${locked ? `<span class="qb-lockbadge" aria-hidden="true">${ico('lock', 15) || '🔒'}</span><span class="qsr">ยังรับไม่ได้ · </span>` : ''}
+      ${price.html}
       <span class="qb-top">
         ${urgent ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span>
@@ -116,13 +130,13 @@
       <span class="qb-meta">${meta.map((m) => `<span>${m}</span>`).join('')}</span>
       ${q.reward_card ? `<span class="tag qb-card">🎴 รางวัลการ์ด${card ? ' · ' + esc(card.name) : ''}</span>` : ''}
       <span class="qb-foot">
-        <span class="qb-reward">${coin(q)}<b class="gold">${q.family_id ? num(q.reward_gold) : num(q.wage_baht)}</b><span class="qb-unit">${q.family_id ? 'Gold' : 'บาท'}</span><span class="qb-exp">+${num(q.reward_exp)} EXP</span></span>
+        <span class="qb-exp num">+${num(q.reward_exp)} EXP</span>
         ${btn}
       </span>
     </button>`;
   }
   // One empty/loading/error look everywhere on the board, "my quests" and the quest sheet.
-  const emptyBox = (title, sub, post, ico, extra) => `<div class="empty qb-empty"><div class="qb-empty-ico" aria-hidden="true">${ico || '📜'}</div><b>${title}</b>${sub ? `<span class="small">${sub}</span>` : ''}${post ? '<button type="button" class="btn primary" data-post>+ โพสต์เควสต์แรก</button>' : ''}${extra || ''}</div>`;
+  const emptyBox = (title, sub, post, em, extra) => `<div class="empty qb-empty frame light"><div class="qb-empty-ico seal brown" aria-hidden="true">${em || ico('scroll', 24) || '📜'}</div><b>${title}</b>${sub ? `<span class="small">${sub}</span>` : ''}${post ? '<button type="button" class="btn primary" data-post>+ โพสต์เควสต์แรก</button>' : ''}${extra || ''}</div>`;
   const list = (items, ctx, empty) => items.length ? items.map((q) => questCard(q, ctx)).join('') : (typeof empty === 'string' ? (empty ? emptyBox(empty, '', false, '🗒️') : '') : emptyBox(...empty));
 
   /* ---------- board ---------- */
@@ -340,7 +354,7 @@
         </div>
       </details>
 
-      <div class="qp-fee" id="qpFee" aria-live="polite"></div>
+      <div class="qp-fee frame" id="qpFee" aria-live="polite"></div>
       <p class="small muted" id="postNote" style="margin:0"></p>
       <div class="qs-dock"><button class="btn primary qs-main" type="submit" id="postSubmit">โพสต์เควสต์</button></div>
     </form>`;
@@ -474,6 +488,24 @@
     return { q: q.data, loc: loc.data, apps: apps.data || [], ses: ses.data || [], msgs: msgs.data || [], dis: dis.data || [], revs: revs.data || [], elig: elig.data, pay: pay.error ? null : pay.data };
   }
 
+  // Quests whose contract seal has already been stamped in this session (the stamp animates only the first time).
+  const stamped = new Set();
+
+  // Payoff banner after THIS player's own successful completion step — once per quest per player per session,
+  // even if the sheet / board is redrawn again by realtime.
+  const CEL_KEY = 'rlq_cel_quests', celMem = new Set();
+  function celebrateQuest(q, gains) {
+    if (!q || typeof App.celebrate !== 'function') return;
+    const k = (S.user && S.user.id) + ':' + q.id;
+    let seen = [];
+    try { seen = JSON.parse(sessionStorage.getItem(CEL_KEY) || '[]'); if (!Array.isArray(seen)) seen = []; } catch (_) { seen = []; }
+    if (celMem.has(k) || seen.includes(k)) return;
+    celMem.add(k);
+    try { seen.push(k); sessionStorage.setItem(CEL_KEY, JSON.stringify(seen.slice(-50))); } catch (_) { /* private mode: memory only */ }
+    const t = String(q.title || '').trim(), sub = t.length > 60 ? t.slice(0, 58) + '…' : t; // celebrate() escapes it
+    try { App.celebrate(Object.assign({ kind: 'quest', title: 'เควสต์สำเร็จ', sub }, gains || {})); } catch (e) { console.error(e); }
+  }
+
   function workerCareerLine(p) { return p ? `Lv.${p.base_level} · ${rating(p.rating_sum, p.rating_count)}` : ''; }
 
   // Where the quest is in its life, and what THIS player should do next (one sentence), plus the one main button.
@@ -549,16 +581,27 @@
       const d = far({ lat: +q.approx_lat, lng: +q.approx_lng });
       where = `<dd>ย่านโดยประมาณ${d != null ? ` · ห่าง ~${d.toFixed(1)} กม.` : ''} <span class="qs-sub">ตำแหน่งจริงเปิดให้เมื่อได้งาน</span></dd>`;
     } else where = '<dd>ไม่ระบุ</dd>';
-    parts.push(`<div class="card stack qs-info">
+    // The key facts as a quest contract: reward · where · when, then both parties' signature lines (stamped when done).
+    const done = q.status === 'completed', fresh = done && !stamped.has(q.id);
+    if (done) stamped.add(q.id);
+    const signee = q.worker ? `<b title="${esc(nameOf(q.worker))}">${esc(nameOf(q.worker))}</b>`
+      : `<b class="qs-unsigned">${q.status === 'open' ? (q.instant ? 'คนแรกที่กดรับ' : 'รอผู้รับงาน') : '—'}</b>`;
+    parts.push(`<div class="contract stack qs-info qs-contract${done ? ' is-done' : ''}">
+      <div class="contract-title">สัญญาเควสต์</div>
       <div class="row">${mins > 0 ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span><span class="rank">ขั้น ${esc(q.rank)}</span>
         ${q.instant && q.status === 'open' ? '<span class="tag qb-instant">⚡ รับได้ทันที</span>' : ''}
         <span class="qb-st st-${q.dispute_open ? 'dispute' : q.status}" style="margin-left:auto">${esc(q.dispute_open ? 'มีข้อพิพาท' : QSTATUS[q.status])}</span></div>
-      <div class="qs-reward">${coin(q)}<b class="gold">${q.family_id ? num(q.reward_gold) : num(q.wage_baht)}</b><span class="qb-unit">${q.family_id ? 'Gold' : 'บาท'}</span><span class="qb-exp">+${num(q.reward_exp)} EXP</span></div>
+      <div class="qs-reward">${coin(q)}<b class="gold num">${q.family_id ? num(q.reward_gold) : num(q.wage_baht)}</b><span class="qb-unit">${q.family_id ? 'Gold' : 'บาท'}</span><span class="qb-exp num">+${num(q.reward_exp)} EXP</span></div>
       <dl class="qs-facts">
         <div><dt>📍 ที่ไหน</dt>${where}</div>
         <div><dt>📅 เมื่อไร</dt><dd>${q.due_at ? 'ส่งภายใน ' + when(q.due_at) : 'ไม่กำหนดวันส่ง'} <span class="qs-sub">· ใช้เวลา ~${hours(q.est_minutes)}</span></dd></div>
       </dl>
+      <div class="qs-signs">
+        <div class="contract-sign"><span>ผู้ว่าจ้าง</span><b title="${esc(nameOf(q.poster))}">${esc(nameOf(q.poster)) || '—'}</b></div>
+        <div class="contract-sign"><span>ผู้รับงาน</span>${signee}</div>
+      </div>
+      ${done ? `<span class="seal red qs-stamp${fresh ? ' fresh' : ''}" aria-hidden="true">${ico('check', 26) || '✓'}</span>` : ''}
     </div>`);
 
     // The rest of the quest info, folded (open by default for someone deciding whether to apply).
@@ -598,7 +641,7 @@
     // Poster choosing among applicants.
     if (isPoster && q.status === 'open') {
       const pend = D.apps.filter((a) => a.status === 'pending');
-      parts.push(`<div class="card stack" id="qsApps"><b>ผู้สมัคร (${pend.length})</b>${pend.length ? pend.map((a) => `<div class="tx qs-app">
+      parts.push(`<div class="card stack" id="qsApps"><h3 class="ribbon-h qs-rh">ผู้สมัคร (${pend.length})</h3>${pend.length ? pend.map((a) => `<div class="tx qs-app">
         <div style="flex:1 1 180px;min-width:0"><b style="font-weight:600">${esc(nameOf(a.w))}</b> <span class="small muted">${workerCareerLine(a.w)}</span>
           ${a.note ? `<div class="small" style="color:var(--ink-soft)">“${esc(a.note)}”</div>` : ''}<div class="small muted">สมัคร ${ago(a.created_at)}</div></div>
         <button class="btn action" type="button" data-a="choose" data-w="${a.worker_id}" data-n="${esc(nameOf(a.w))}">เลือกคนนี้</button></div>`).join('') : '<span class="small muted">ยังไม่มีคนสมัคร — ระบบจะแจ้งเตือนเมื่อมีคนสมัคร</span>'}</div>`);
@@ -780,9 +823,9 @@
       if (a === 'abandon' && await ask({ title: 'คืนงานนี้?', body: 'เควสต์จะกลับขึ้นกระดาน และนับในประวัติของคุณ', ok: 'คืนงาน', danger: true })) { const ok = await rpc('abandon_quest', { p_quest: q.id }, 'คืนงานแล้ว'); if (ok) closeSheet(); return; }
       if (a === 'confirm' && await ask(q.family_id
         ? { title: 'ยืนยันว่างานเสร็จ?', body: `Gold ที่ล็อกไว้ ${num(q.reward_gold)} G จะโอนให้ลูกทันที ย้อนกลับไม่ได้`, ok: 'ยืนยัน · จ่ายรางวัล' }
-        : { title: 'ยืนยันว่างานเสร็จ?', body: `ต่อไปคุณต้องจ่ายค่าจ้าง ${pay} ให้ผู้รับงานโดยตรง ย้อนกลับไม่ได้`, ok: 'ยืนยันงานเสร็จ' })) await rpc('confirm_quest', { p_quest: q.id }, q.family_id ? 'โอนรางวัลแล้ว' : 'ปิดงานแล้ว — ดูวิธีจ่ายค่าจ้างด้านบน'); jumpTop = true; { const sc = $('sheetBody').closest('.sheet-in'); if (sc) sc.scrollTop = 0; }
+        : { title: 'ยืนยันว่างานเสร็จ?', body: `ต่อไปคุณต้องจ่ายค่าจ้าง ${pay} ให้ผู้รับงานโดยตรง ย้อนกลับไม่ได้`, ok: 'ยืนยันงานเสร็จ' })) { if (await rpc('confirm_quest', { p_quest: q.id }, q.family_id ? 'โอนรางวัลแล้ว' : 'ปิดงานแล้ว — ดูวิธีจ่ายค่าจ้างด้านบน')) celebrateQuest(q); } jumpTop = true; { const sc = $('sheetBody').closest('.sheet-in'); if (sc) sc.scrollTop = 0; }
       if (a === 'paid' && await ask({ title: 'จ่ายค่าจ้างแล้วใช่ไหม?', body: `ยืนยันว่าคุณโอนหรือจ่ายเงินสด ${baht(current.pay && current.pay.amount)} ให้ผู้รับงานแล้ว`, ok: 'จ่ายแล้ว' })) await rpc('mark_paid', { p_quest: q.id }, 'แจ้งผู้รับงานแล้ว');
-      if (a === 'received' && await ask({ title: 'ได้รับค่าจ้างครบแล้ว?', body: `ยืนยันว่าได้รับ ${baht(current.pay && current.pay.amount)} ครบ — ย้อนกลับไม่ได้`, ok: 'ได้รับแล้ว' })) await rpc('confirm_received', { p_quest: q.id }, 'ขอบคุณ — อย่าลืมรีวิวผู้จ้าง');
+      if (a === 'received' && await ask({ title: 'ได้รับค่าจ้างครบแล้ว?', body: `ยืนยันว่าได้รับ ${baht(current.pay && current.pay.amount)} ครบ — ย้อนกลับไม่ได้`, ok: 'ได้รับแล้ว' })) { if (await rpc('confirm_received', { p_quest: q.id }, 'ขอบคุณ — อย่าลืมรีวิวผู้จ้าง')) celebrateQuest(q, { exp: Number(q.reward_exp) || 0 }); }
       if (a === 'unpaid' && await ask({ title: 'แจ้งว่ายังไม่ได้รับเงิน?', body: 'ทีมงานจะได้รับแจ้ง และผู้จ้างจะโพสต์งานใหม่ไม่ได้จนกว่าเรื่องจะจบ', ok: 'แจ้งทีมงาน', danger: true })) await rpc('report_unpaid', { p_quest: q.id }, 'แจ้งทีมงานแล้ว');
       if (a === 'evidence') {
         const f = $('evFile').files[0]; if (!f) return toast('เลือกไฟล์หลักฐานก่อน', true);

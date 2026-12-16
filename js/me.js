@@ -2,6 +2,8 @@
 (() => {
   const { sb, S, CATS, tier, tierTag, RANKS, RANK_LABEL, $, esc, num, when, hours, rating, toast, rpc, refresh, loaders, renderers, openSheet, closeSheet, upload } = App;
   const STATS = [['str', 'STR', 'แรง'], ['agi', 'AGI', 'คล่องตัว'], ['vit', 'VIT', 'ทนทาน'], ['int', 'INT', 'ปัญญา'], ['dex', 'DEX', 'ฝีมือ'], ['luk', 'LUK', 'โชค']];
+  // per-stat accent (3px top border) and a darker ink of the same hue for glyph + label (≥4.6:1 on parchment)
+  const STAT_C = { str: ['#c0533a', '#a84933'], agi: ['#3a9a6a', '#2a714e'], vit: ['#d08a1c', '#895b12'], int: ['#5a6fc0', '#4f61a8'], dex: ['#1f8fb3', '#186f8b'], luk: ['#c2185b', '#c2185b'] };
   const SLOTS = [['head', 'หมวก'], ['body', 'เสื้อ'], ['feet', 'รองเท้า'], ['tool', 'เครื่องมือ'], ['acc', 'เครื่องประดับ'], ['frame', 'กรอบโปรไฟล์']];
 
   function levelInfo(exp) {
@@ -107,7 +109,7 @@
     const started = new Set(S.careers.map((c) => c.occupation));
     const avail = S.occupations.filter((o) => !started.has(o.id));
     const pendingImports = (S.imports || []).filter((i) => i.status === 'pending');
-    return `<div class="section" id="careerSection"><div class="row between"><h2 style="font-size:19px">อาชีพและขั้น</h2></div>
+    return `<div class="section" id="careerSection"><div class="row between"><h2 class="sec-title ribbon-h">อาชีพและขั้น</h2></div>
       <details class="dash" data-k="crules"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">ℹ️ กติกาขั้นอาชีพ</summary><p class="small muted" style="margin:0">ผู้รับงานต้องตรงกับอาชีพและถึงขั้นที่งานกำหนด · งานทั่วไปและขั้น F ใครก็รับได้หลังยืนยันตัวตน · F→E ≥ 3 เดือน, E→D ≥ 2 ปี, เอ็กซ์เพิร์ต→มาสเตอร์ ≥ 5 ปี</p></details>
       <div class="grid" style="align-items:start">${S.careers.map(careerCard).join('') || '<div class="empty"><b>สถานะปัจจุบัน: โนวิส</b><br><span class="small muted">ยังไม่มีอาชีพ — เลือกอาชีพแรกด้านล่างเพื่อเริ่มเส้นทางอาชีพ</span></div>'}</div>
       <details class="dash" data-k="cmore" style="margin-top:8px"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">➕ เริ่มอาชีพใหม่ · เทียบโอนประสบการณ์ · รับรองเพื่อนร่วมงาน</summary>
@@ -145,6 +147,12 @@
     return { n: i + 1, th: RAR[i][0], cls: 'rc-' + (i + 1) };
   }
   const rarChip = (x) => { const r = rar(x); return `<span class="rchip ${r.cls}">${esc(r.th)}</span>`; };
+  // card art: the job category glyph on a tier-coloured radial (all CSS/SVG, see .jx-art in app.css)
+  const TIER_EN = ['COMMON', 'UNCOMMON', 'EPIC', 'LEGEND', 'MYTHIC', 'SUPER MYTHIC', 'DIVINE', 'HEAVEN'];
+  const ico = (name, size) => (App.icon && App.icon(name, size)) || '';
+  const catIco = (cat, size) => ico(cat, size) || ico('scroll', size) || '🎴';
+  const artBand = (c, size, cls) => `<div class="jx-art${cls ? ' ' + cls : ''}" aria-hidden="true"><span class="jx-disc">${catIco(c.category, size)}</span></div>`;
+  const catLabel = (c) => c.category === 'general' ? 'ทุกเควสต์' : 'เควสต์' + ((CATS[c.category] || {}).label || c.category || '');
   const ask = (o) => (App.ask ? App.ask(o) : Promise.resolve(window.confirm(o.title + (o.body ? '\n' + o.body : ''))));
   const reducedMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
 
@@ -190,14 +198,15 @@
   const radarOpen = () => (S.charRadar != null ? S.charRadar : !!(window.matchMedia && matchMedia('(min-width:400px)').matches));
   function statsPanel(p, b, pts) {
     const dr = S.statDraft || {}, used = Object.values(dr).reduce((a, v) => a + v, 0), left = pts - used, open = S.statInfo;
+    const fl = S.statFlash && Date.now() < S.statFlash.until ? S.statFlash.gain : {};
     return `<div class="card stack" id="statPanel">
-      <div class="row between"><h2 style="font-size:17px">ค่าสถานะ</h2>
+      <div class="row between"><h2 class="ribbon-h">ค่าสถานะ</h2>
         <span class="pts-chip${pts ? ' on' : ''}">แต้มเหลือ <b>${left}</b></span></div>
       <p class="small muted" style="margin:0">แตะชื่อค่าสถานะเพื่อดูว่าช่วยอะไร</p>
-      <ul class="stat-list">${STATS.map(([k, Lb, Th]) => `<li class="stat-row${open === k ? ' open' : ''}">
-        <button type="button" class="stat-name" data-statinfo="${k}" aria-expanded="${open === k}" aria-controls="sh-${k}"><b>${Lb}</b><span>${Th}</span><span class="stat-q" aria-hidden="true">?</span></button>
-        <span class="stat-val">${p[k] + (dr[k] || 0)}${b[k] ? `<small class="stat-bonus" title="จากการ์ดในเด็ค">+${b[k]}</small>` : ''}</span>
-        ${pts ? `<span class="stat-step"><button type="button" class="step" data-statdec="${k}" aria-label="ลด ${Th}" ${dr[k] ? '' : 'disabled'}>−</button><button type="button" class="step plus" data-statinc="${k}" aria-label="เพิ่ม ${Th}" ${left > 0 ? '' : 'disabled'}>+</button></span>` : ''}
+      <ul class="stat-list">${STATS.map(([k, Lb, Th]) => `<li class="stat-row jx-st${open === k ? ' open' : ''}${fl[k] ? ' jx-flash' : ''}" style="--sc:${STAT_C[k][0]};--si:${STAT_C[k][1]}">
+        <button type="button" class="stat-name" data-statinfo="${k}" aria-expanded="${open === k}" aria-controls="sh-${k}"><span class="jx-sico" aria-hidden="true">${ico(k, 22)}</span><b>${Lb}</b><span>${Th}</span><span class="stat-q" aria-hidden="true">?</span></button>
+        <span class="stat-val"><span class="jx-sv" data-sv="${k}">${p[k] + (dr[k] || 0)}</span>${b[k] ? `<small class="stat-bonus" title="จากการ์ดในเด็ค">+${b[k]}</small>` : ''}${fl[k] ? `<small class="jx-up" aria-hidden="true">+${fl[k]}</small>` : ''}</span>
+        ${pts ? `<span class="stat-step"><button type="button" class="step jx-minus" data-statdec="${k}" aria-label="ลด ${Th}" ${dr[k] ? '' : 'disabled'}>−</button><button type="button" class="gem-btn" data-statinc="${k}" aria-label="เพิ่ม ${Th}" ${left > 0 ? '' : 'disabled'}></button></span>` : ''}
         <p class="stat-help small" id="sh-${k}" ${open === k ? '' : 'hidden'}>${STAT_HELP[k]}</p></li>`).join('')}</ul>
       ${pts ? `<div class="row" style="gap:8px"><button type="button" class="btn primary grow" data-statsave="1" ${used ? '' : 'disabled'}>${used ? `ยืนยันแจก ${used} แต้ม` : 'กด + เพื่อเลือกค่าสถานะ'}</button>${used ? '<button type="button" class="btn sec" data-statreset="1">ล้าง</button>' : ''}</div>` : ''}
       <span class="small muted">ได้ 3 แต้มทุกเลเวลอัป · ตัวเลขสีเขียวคือโบนัสจากการ์ดในเด็ค</span>
@@ -236,14 +245,14 @@
     keepState($('view-char'), () => {
       $('view-char').innerHTML = `
       <div class="seg ch-tabs" role="tablist" aria-label="ส่วนของตัวละคร">${CSUBS.map(([k, v]) => `<button type="button" role="tab" data-csub="${k}" aria-selected="${sub === k}" aria-pressed="${sub === k}">${v}${k === 'stats' && pts ? ` <span class="dot" aria-label="มีแต้มเหลือ">${pts}</span>` : ''}</button>`).join('')}</div>
-      <div class="section"><div class="card wood char-hero f-hero" style="${p.frame ? `border-color:${esc(p.frame)}` : ''}">
+      <div class="section"><div class="frame char-hero f-hero jx-hero" style="${p.frame ? `border-color:${esc(p.frame)}` : ''}">
         <div id="avatarSlot" class="ch-portrait"></div>
         <div class="f-side">
           <div class="ch-id"><div class="lv ch-lv" aria-label="เลเวล ${L.lv}"><small>Lv</small>${L.lv}</div>
             <div style="flex:1;min-width:0"><h1 class="ch-name">${esc(p.display_name || p.username)}</h1>
               <span class="small f-handle">@${esc(p.username)}${p.title ? ' · ' + esc(p.title) : ''}</span></div></div>
-          <div class="ch-exp"><span class="small f-exp">EXP <span class="num">${num(L.cur)} / ${num(L.need)}</span></span>
-            <div class="bar dark ch-bar" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuenow="${L.pct}" aria-valuemin="0" aria-valuemax="100"><div style="width:${L.pct}%;background:var(--exp)"></div></div>
+          <div class="ch-exp"><span class="small f-exp">EXP</span>
+            <div class="meter lg jx-exp" style="--pct:${L.pct}" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuenow="${L.pct}" aria-valuemin="0" aria-valuemax="100" aria-valuetext="${num(L.cur)} / ${num(L.need)} EXP"><i></i><b class="meter-l" aria-hidden="true">${num(L.cur)} / ${num(L.need)}</b></div>
             <span class="small f-exp">อีก <span class="num">${num(toNext)}</span> ถึง Lv.${L.lv + 1}</span></div>
         </div>
         <div class="ch-next"><span class="small">${nx.hint}</span>
@@ -262,16 +271,34 @@
     const btn = document.querySelector('[data-statsave]'); if (btn) { btn.disabled = true; btn.classList.add('busy'); btn.setAttribute('aria-busy', 'true'); }
     // save stat by stat; only what was saved leaves the draft, so a failure keeps the rest for another try
     let ok = true; S.statSaving = true; S.statDraft = dr;
+    const before = Object.fromEntries(list.map(([k]) => [k, Number(S.profile[k]) || 0])), gain = {};
     try {
       for (const [k, v] of list) {
         const r = await rpc('allocate_stat', { p_stat: k, p_points: v });
         if (!r) { ok = false; break; }
-        delete dr[k];
+        delete dr[k]; gain[k] = v;
       }
     } finally { S.statSaving = false; }
     if (ok) { S.statDraft = null; toast('แจกแต้มแล้ว — ' + summary); }
     else if (!Object.keys(dr).length) S.statDraft = null;
+    if (Object.keys(gain).length) S.statFlash = { gain, until: Date.now() + 1600 };
     renderChar();
+    if (Object.keys(gain).length) statCountUp(gain, before);
+  }
+  // after a save: the saved stats glow briefly and their numbers roll up from the old value (static under reduced motion)
+  function statCountUp(gain, before) {
+    const t0 = performance.now(), dur = 700;
+    const step = (t) => {
+      const p = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - p, 3);
+      Object.keys(gain).forEach((k) => {
+        const el = document.querySelector(`#statPanel [data-sv="${k}"]`); if (!el || !S.profile) return;
+        const to = (Number(S.profile[k]) || 0) + ((S.statDraft || {})[k] || 0), from = Math.min(before[k], to);
+        el.textContent = String(Math.round(from + (to - from) * e));
+      });
+      if (p < 1) requestAnimationFrame(step);
+    };
+    if (!reducedMotion()) requestAnimationFrame(step);
+    setTimeout(() => { if (S.statFlash && Date.now() >= S.statFlash.until) { S.statFlash = null; document.querySelectorAll('#statPanel .jx-flash').forEach((r) => r.classList.remove('jx-flash')); document.querySelectorAll('#statPanel .jx-up').forEach((u) => u.remove()); } }, 1700);
   }
 
   function doNext(k) {
@@ -296,7 +323,7 @@
     const ws = S.wslot || 'all', list = owned().filter((i) => ws === 'all' || slotOf(i) === ws);
     const av = S.avatarDraft || S.profile.avatar || {};
     return `<div class="card stack dress-side" id="wardrobe">
-      <div class="row between"><h2 style="font-size:17px">ตู้เสื้อผ้า</h2><a class="btn sec" href="#wallet">ร้านค้า</a></div>
+      <div class="row between"><h2 class="ribbon-h">ตู้เสื้อผ้า</h2><a class="btn sec" href="#wallet">ร้านค้า</a></div>
       <div class="row scroll-x">${WSLOTS.map(([k, v]) => `<button class="pill" data-wslot="${k}" aria-pressed="${ws === k}">${v}</button>`).join('')}</div>
       <div class="ward-grid">${list.length ? list.map((i) => { const on = S.myItems[i.id].equipped, r = rar(i.tier);
         return `<button class="ward-item ${r.cls}${on ? ' on' : ''}" data-wear="${i.id}" data-on="${on ? 0 : 1}" aria-pressed="${on}">
@@ -365,8 +392,9 @@
     const unlock = !owned && c.source !== 'association' && c.source !== 'boss' && c.source !== 'shop' && c.unlock_count < 9999;
     const how = owned ? '✓ มีแล้ว' : c.source === 'association' ? 'การ์ดสมาคม — ได้จากภารกิจที่สมาคมตั้งรางวัล' : c.source === 'boss' ? 'ได้จากตู้บอสในเกม' : c.source === 'shop' ? 'การ์ดกิลด์ — ซื้อด้วย Gold' : unlock ? `ปลดล็อกจากงานจริง ${Math.min(done, c.unlock_count)}/${c.unlock_count} งาน` : 'ได้จากการจั่วการ์ด';
     const pr = c.shop_price || price(c.rarity);
-    return `<article class="jcard ${r.cls}${owned ? '' : ' locked'}" aria-label="${esc(c.name)} ระดับ${esc(r.th)}${owned ? '' : ' ยังไม่มี'}">
-      <div class="jc-head">${rarChip(c.rarity)}${owned ? '' : '<span class="jc-lock" aria-hidden="true">🔒</span>'}</div>
+    return `<article class="jcard jx ${r.cls}${owned ? '' : ' locked'}" aria-label="${esc(c.name)} ระดับ${esc(r.th)}${owned ? '' : ' ยังไม่มี'}">
+      ${artBand(c, 36)}
+      <div class="jc-head">${rarChip(c.rarity)}${owned ? '' : `<span class="jc-lock" aria-hidden="true">${ico('lock', 18) || '🔒'}</span>`}</div>
       <h3 class="jc-name">${esc(c.name)}</h3>
       <span class="small jc-bonus">EXP +${c.exp_bonus_pct}% ${c.category === 'general' ? 'ทุกเควสต์' : 'เควสต์' + esc((CATS[c.category] || {}).label || c.category)}</span>
       ${statLine(c) ? `<span class="small jc-stats">${esc(statLine(c))}</span>` : ''}
@@ -409,7 +437,7 @@
     const why = left <= 0 ? 'วันนี้จั่วครบแล้ว — มาใหม่พรุ่งนี้' : cry < P.price ? `Crystal ไม่พอ — มี ${num(cry)} C ต้องใช้ ${num(P.price)} C` : '';
     const best = Object.keys(pct).map(Number).sort((a, b) => b - a)[0];
     keepState(el, () => { el.innerHTML = `<div class="card wood stack pack f-pack">
-      <div class="f-pack-row"><span class="f-pack-ico" aria-hidden="true">🎴</span>
+      <div class="f-pack-row"><span class="f-pack-ico jx-pack" aria-hidden="true"><span class="card-back"></span><span class="card-back"></span></span>
         <div class="f-pack-txt"><b>ตู้จั่วการ์ด</b><span class="small">จั่ววันนี้ <span class="num">${P.drawn_today}/${P.daily_max}</span></span></div>
         <button type="button" class="btn primary f-pack-cta" data-draw="1" ${can ? '' : 'disabled'}>${left <= 0 ? 'ครบแล้ววันนี้' : `จั่ว 1 ใบ · <span class="num">${num(P.price)}</span> C`}</button></div>
       ${why ? `<p class="small pack-why" role="note">${why}${cry < P.price && left > 0 ? ' · ดูยอด Crystal ได้ที่แท็บกระเป๋า' : ''}</p>` : ''}
@@ -431,25 +459,47 @@
     const b2 = document.querySelector('[data-draw]'); if (b2) { b2.classList.remove('busy'); b2.removeAttribute('aria-busy'); }
     if (r && r.card) reveal(r);
   }
+  // Full-screen reveal. It lives in the core sheet (so phone Back / Esc / history stay core's job);
+  // .jx-rv turns that sheet into a dark full-screen stage while the reveal is in it.
+  let rvTimer = 0;
+  const sheetEl = $('sheet'), sheetBody = $('sheetBody');
+  const rvOff = () => { clearTimeout(rvTimer); rvTimer = 0; if (sheetEl) sheetEl.classList.remove('jx-rv'); };
+  // any other sheet content (another openSheet while the reveal was up) drops the stage look
+  if (sheetBody) new MutationObserver(() => { if (!sheetBody.querySelector('.rvx')) rvOff(); }).observe(sheetBody, { childList: true });
   function reveal(r) {
-    const R = rar(r.rarity), big = R.n >= 3, st = packState(), again = st && st.can;
-    const c = cardById(r.card) || r;
-    App.openSheet('ได้การ์ดใหม่!', `<div class="reveal${reducedMotion() ? ' still' : ''}${big ? ' big' : ''}">
-      <div class="rv-stage"><div class="rv-flip"><div class="rv-back" aria-hidden="true"><span>🎴</span></div>
-        <div class="rv-front jcard ${R.cls}">
-          <div class="jc-head">${rarChip(r.rarity)}</div>
-          <b class="rv-name">${esc(r.name)}</b>
-          <span class="small jc-bonus">EXP +${r.exp_bonus_pct}% ${r.category === 'general' ? 'ทุกเควสต์' : 'เควสต์' + esc((CATS[r.category] || {}).label || '')}</span>
-          ${statLine(c) ? `<span class="small jc-stats">${esc(statLine(c))}</span>` : ''}</div></div>
-        ${big ? '<div class="rv-burst" aria-hidden="true"></div>' : ''}</div>
-      <p class="rv-msg" role="status">${big ? `✨ ระดับ${esc(R.th)}! ` : ''}${r.dupe ? `ซ้ำกับที่มีอยู่ — ได้คืน ${num(r.refund)} C` : 'เพิ่มเข้าคลังแล้ว ใส่ในเด็คได้เลย'}</p>
-      <div class="rv-btns">${!r.dupe ? `<button type="button" class="btn primary" id="rvEquip">ใส่ในเด็ค</button>` : ''}
-        ${again ? `<button type="button" class="btn ${r.dupe ? 'primary' : 'sec'}" id="rvAgain">จั่วอีกใบ · ${num(st.P.price)} C</button>` : ''}
-        <button type="button" class="btn sec" id="rvOk">ปิด</button></div></div>`);
+    const R = rar(r.rarity), n = R.n, rm = reducedMotion(), st = packState(), again = st && st.can;
+    const c = Object.assign({}, r, cardById(r.card) || {});
+    const stars = Array.from({ length: n }, (_, i) => `<span class="jx-star" style="--i:${i}">${ico('star', 22) || '★'}</span>`).join('');
+    const stl = statLine(c), bonuses = [`EXP +${num(c.exp_bonus_pct)}%`, catLabel(c)].concat(stl ? stl.split(' · ') : []);
+    const msg = (n >= 3 ? `ระดับ${R.th}! ` : '') + (r.dupe ? `ซ้ำกับที่มีอยู่ — ได้คืน ${num(r.refund)} C` : 'เพิ่มเข้าคลังแล้ว ใส่ในเด็คได้เลย');
+    App.openSheet('ได้การ์ดใหม่!', `<div class="rvx ${R.cls}${rm ? ' still' : ''}" data-tier="${n}">
+      <div class="rvx-bg" aria-hidden="true"><div class="rvx-rays"></div></div>
+      ${n >= 3 && !rm ? '<div class="rvx-flash" aria-hidden="true"></div>' : ''}
+      <div class="rvx-main">
+        <div class="rvx-stars" role="img" aria-label="${n} ดาว จาก 8">${stars}</div>
+        <div class="rvx-stage"><div class="rvx-flip">
+          <div class="rvx-back card-back" aria-hidden="true"></div>
+          <div class="rvx-front jx-face ${R.cls}">
+            ${artBand(c, 76)}
+            <div class="jx-plq"><span class="jx-en" aria-hidden="true">${TIER_EN[n - 1]}</span><b>${esc(R.th)}</b></div>
+            <div class="jx-body"><b class="jx-name">${esc(c.name)}</b>
+              <div class="jx-bns">${bonuses.map((t) => `<span class="jx-b">${esc(t)}</span>`).join('')}</div></div>
+          </div></div></div>
+        <p class="rvx-msg" role="status">${esc(msg)}</p>
+      </div>
+      <div class="rvx-btns">${!r.dupe ? '<button type="button" class="btn primary" id="rvEquip">ใส่ในเด็ค</button>' : ''}
+        ${again ? `<button type="button" class="btn ${r.dupe ? 'primary' : 'sec'}" id="rvAgain">จั่วอีกใบ · <span class="num">${num(st.P.price)}</span> C</button>` : ''}
+        <button type="button" class="btn sec" id="rvOk">ปิด</button></div></div>`, rvOff);
+    if (sheetEl) { sheetEl.classList.add('jx-rv'); const si = sheetEl.querySelector('.sheet-in'); if (si) si.scrollTop = 0; }
     const on = (id, fn) => { const e = document.getElementById(id); if (e) e.onclick = fn; };
     on('rvOk', () => App.closeSheet());
     on('rvAgain', () => { App.closeSheet(); setTimeout(drawCard, 50); });
     on('rvEquip', () => { App.closeSheet(); S.deckSlot = S.deckDraft && !S.deckDraft.main ? 'main' : (S.deckSlot || 'main'); renderDeck(); const d = $('deckPanel'); if (d && d.scrollIntoView) d.scrollIntoView({ block: 'start' }); });
+    const first = document.getElementById('rvEquip') || document.getElementById('rvAgain') || document.getElementById('rvOk');
+    if (first) try { first.focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+    // legend and up: the shared NEW CARD banner once the card has settled
+    clearTimeout(rvTimer);
+    if (n >= 4 && App.celebrate) rvTimer = setTimeout(() => { rvTimer = 0; if (sheetEl && sheetEl.classList.contains('jx-rv')) App.celebrate({ kind: 'card', title: `การ์ดระดับ${R.th}!`, sub: c.name }); }, rm ? 300 : 2100);
   }
   function renderDeck() {
     if (!S.cards) return;
@@ -457,15 +507,20 @@
     const saved = DSLOTS.map(([k, col]) => d[col] || '').join('|');
     if (S.deckSavedKey !== saved) { S.deckSavedKey = saved; S.deckDraft = Object.fromEntries(DSLOTS.map(([k, col]) => [k, d[col] || ''])); }
     const dr = S.deckDraft, cur = S.deckSlot || 'main', dirty = DSLOTS.some(([k, col]) => (dr[k] || '') !== (d[col] || ''));
+    // empty slot = socket with '+', filled slot = the card itself in its tier frame (main: wide 5:3, supports: 5:7)
     const slot = ([k, , label]) => { const c = cardById(dr[k]), on = k === cur, big = k === 'main', r = c ? rar(c.rarity) : null;
-      return `<button type="button" class="dslot${big ? ' main' : ''}${on ? ' on' : ''}${r ? ' ' + r.cls : ''}" data-dslot="${k}" aria-pressed="${on}">
-        <span class="dslot-lab">${big ? 'อาชีพหลัก' : label}</span>
-        ${c ? `${big ? rarChip(c.rarity) : ''}<b class="dslot-name">${esc(c.name)}</b><span class="small dslot-sub">${big ? bonusText(c) : statsText(c)}</span>` : '<span class="small dslot-sub">ว่าง — แตะเพื่อเลือก</span>'}</button>`; };
+      const lab = big ? 'อาชีพหลัก' : label, pr = `data-dslot="${k}" aria-pressed="${on}"`;
+      const btn = !c ? `<button type="button" class="socket jx-sock${big ? ' jx-wide' : ''}${on ? ' on' : ''}" ${pr} aria-label="ช่อง${lab} ว่าง — แตะเพื่อเลือกการ์ด"><span class="socket-l">${big ? 'แตะเพื่อเลือกการ์ดหลัก' : 'ว่าง'}</span></button>`
+        : big ? `<button type="button" class="jx-face jx-main ${r.cls}${on ? ' on' : ''}" ${pr} aria-label="${lab}: ${esc(c.name)} ระดับ${esc(r.th)}">
+            ${artBand(c, 52)}<span class="jx-mi"><span class="dslot-lab">${lab}</span>${rarChip(c.rarity)}<b class="dslot-name">${esc(c.name)}</b><span class="jx-b">${esc(bonusText(c))}</span></span></button>`
+        : `<button type="button" class="jx-face jx-sup ${r.cls}${on ? ' on' : ''}" ${pr} aria-label="${lab}: ${esc(c.name)} ระดับ${esc(r.th)}">
+            ${artBand(c, 26)}<span class="jx-si"><b class="dslot-name">${esc(c.name)}</b><span class="dslot-sub">${esc(statsText(c))}</span></span></button>`;
+      return `<div class="jx-cell${big ? ' main' : ''}${on ? ' on' : ''}">${btn}${big ? '' : `<span class="jx-cap">${lab}</span>`}</div>`; };
     const slotLabel = (DSLOTS.find((x) => x[0] === cur) || [])[2];
     $('deckPanel').innerHTML = `<div class="stack">
       <div class="row between"><h2 style="font-size:19px">เด็คของฉัน</h2>${dirty ? '<span class="small" style="color:var(--gold-ink);font-weight:600">ยังไม่บันทึก</span>' : ''}</div>
       <p class="small muted" style="margin:0">การ์ดหลักให้โบนัส EXP ตามหมวดเควสต์ · การ์ดเสริมเพิ่มค่าสถานะ · ขั้นอาชีพได้จากงานจริงเท่านั้น</p>
-      <div class="dslots">${DSLOTS.map(slot).join('')}</div>
+      <div class="frame jx-board"><div class="dslots jx-slots">${DSLOTS.map(slot).join('')}</div></div>
       <div class="card stack"><b>เลือกการ์ดใส่ช่อง “${esc(slotLabel)}”</b>
         ${owned.length ? `<div class="stack" style="gap:6px">${owned.map((c) => { const used = DSLOTS.find(([k]) => dr[k] === c.id); const here = dr[cur] === c.id;
           return `<button type="button" class="pick ${rar(c.rarity).cls}${here ? ' on' : ''}" data-dpick="${esc(c.id)}" aria-pressed="${here}"><span class="pick-main"><span class="row" style="gap:6px"><b>${esc(c.name)}</b>${rarChip(c.rarity)}</span><span class="small">${bonusText(c)} · ${statsText(c)}</span></span><span class="small pick-state">${here ? '✓ ใช้อยู่' : used ? 'อยู่ช่อง' + used[2] : 'ใส่'}</span></button>`; }).join('')}

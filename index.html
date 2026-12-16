@@ -77,7 +77,7 @@
     <div class="top-in">
       <button class="portrait" id="hPortrait" type="button" aria-label="ไปที่ตัวละคร"><span class="pt-face" id="hFace" aria-hidden="true">?</span><span class="lvl" id="hLevel" aria-hidden="true">1</span></button>
       <div class="who"><b id="hName">…</b><span id="hSub">นักผจญภัย</span>
-        <div class="hud-xp"><span class="hud-lv num" id="hLv">Lv 1</span><div class="mini-exp" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuemin="0" aria-valuemax="100" id="hExpBar"><i id="hExp" style="width:0%"></i></div></div></div>
+        <div class="hud-xp"><span class="hud-lv num" id="hLv">Lv 1</span><div class="mini-exp meter" role="progressbar" aria-label="EXP สู่เลเวลถัดไป" aria-valuemin="0" aria-valuemax="100" id="hExpBar"><i id="hExp" style="width:0%"></i></div></div></div>
       <span class="coin g" id="hGoldPill" role="img" aria-label="Gold" title="Gold — เงินในเกม ใช้ซื้อของในแอป"><span class="coin-ico g" aria-hidden="true">G</span><span id="hGold">0</span></span>
       <span class="coin c" id="hCrystalPill" role="img" aria-label="Crystal" title="Crystal — เพชร ใช้สุ่มการ์ด"><span class="coin-ico c" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l7 6-7 12-7-12z"/></svg></span><span id="hCrystal">0</span></span>
       <button class="icon-btn bell" id="bellBtn" type="button" aria-label="การแจ้งเตือน"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10 21h4"/></svg><span class="badge hidden" id="bellCount">0</span></button>
@@ -109,7 +109,7 @@
       </div>
       <div id="qsub-board">
         <div class="row between" style="margin:14px 0 10px">
-          <h1 class="page-title">กระดานเควสต์</h1>
+          <h1 class="page-title ribbon-h">กระดานเควสต์</h1>
           <button class="btn primary" id="openPost" type="button">+ โพสต์เควสต์</button>
         </div>
         <div class="row" style="margin-bottom:8px">
@@ -131,16 +131,16 @@
     <section id="view-char" class="hidden"></section>
     <div id="charFoot" class="hidden" style="margin-top:18px;text-align:center"><button class="btn sec" id="signOut2" type="button">ออกจากระบบ</button></div>
     <section id="view-deck" class="hidden">
-      <div class="section"><h1 class="page-title">การ์ดอาชีพ</h1><div id="packPanel"></div><div id="assocPanel"></div><div id="deckPanel"></div></div>
-      <div class="section"><h2 class="sec-title">คลังการ์ด</h2>
+      <div class="section"><h1 class="page-title ribbon-h">การ์ดอาชีพ</h1><div id="packPanel"></div><div id="assocPanel"></div><div id="deckPanel"></div></div>
+      <div class="section"><h2 class="sec-title ribbon-h">คลังการ์ด</h2>
         <div class="grid" id="cardList" style="grid-template-columns:repeat(auto-fill,minmax(200px,1fr))"></div></div>
     </section>
     <section id="view-guild" class="hidden">
-      <div class="section"><h1 class="page-title">กิลด์</h1>
+      <div class="section"><h1 class="page-title ribbon-h">กิลด์</h1>
         <div id="famAlert"></div>
         <div class="card stack hidden" id="guildBirthdays" style="gap:6px"></div>
         <div id="guildPanel"></div></div>
-      <div class="section"><h2 class="sec-title">ครอบครัว</h2><div id="familyPanel"></div></div>
+      <div class="section"><h2 class="sec-title ribbon-h">ครอบครัว</h2><div id="familyPanel"></div></div>
     </section>
     <section id="view-wallet" class="hidden"></section>
   </main>

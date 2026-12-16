@@ -4,6 +4,23 @@
   const { sb, S, $, esc, num, toast, rpc, openSheet, closeSheet } = App;
   const KIND = { slime: ['🟢', 'สไลม์'], goblin: ['👺', 'ก็อบลิน'], bat: ['🦇', 'ค้างคาว'], golem: ['🗿', 'โกเลม'], dragon: ['🐲', 'มังกร'] };
   const MOVING_MS = 2.5; // m/s — faster than a brisk walk means "on the move"
+  // portrait tint per monster type (radial glow behind the emoji)
+  const TINT = { slime: '#5fc46f', goblin: '#9ab84a', bat: '#9a74d8', golem: '#9fb0bf', dragon: '#e0573e' };
+  // battle backdrop picked from words in the monster's name (staff name monsters after the place they stand at)
+  const SCENES = [
+    ['market', /ตลาด|ร้าน|แผง|พลาซ่า|ห้าง|market|mall|shop/i, 'ย่านตลาด'],
+    ['water', /สะพาน|แม่น้ำ|คลอง|ริมน้ำ|ท่าน้ำ|ท่าเรือ|บึง|ทะเล|หาด|เขื่อน|bridge|river|lake|canal|beach/i, 'ริมน้ำ'],
+    ['forest', /สวน|ป่า|อุทยาน|ดอย|เขา|ภู|park|forest|garden|tree/i, 'สวนและป่า'],
+    ['city', /ถนน|ซอย|แยก|สถานี|ตึก|อาคาร|เมือง|วงเวียน|ลานจอด|street|road|city|station|bts|mrt/i, 'ในเมือง']
+  ];
+  const sceneOf = (m) => { const s = SCENES.find((x) => x[1].test((m && m.name) || '')); return s ? { id: s[0], label: s[2] } : { id: 'plain', label: '' }; };
+  const kindOf = (m) => KIND[m.kind] || ['👾', 'มอนสเตอร์'];
+  const portrait = (m, sz) => `<span class="mon-portrait mp-port${sz ? ' ' + sz : ''}" style="--mt:${TINT[m.kind] || '#c9a86a'}" aria-hidden="true"><span class="mp-em">${kindOf(m)[0]}</span></span>`;
+  // difficulty 1–5 shields from level 1–10 (screen readers get the words)
+  const diff = (m) => {
+    const n = Math.max(1, Math.min(5, Math.ceil((Number(m.level) || 1) / 2))), sh = (App.icon && App.icon('shield', 14)) || '🛡';
+    return `<span class="mp-diff" role="img" aria-label="ความยาก ${n} จาก 5">${[1, 2, 3, 4, 5].map((i) => `<span class="${i <= n ? 'on' : ''}" aria-hidden="true">${sh}</span>`).join('')}</span>`;
+  };
   let L = null, map = null, layer = null, M = null, timer = null;
 
   const loadScript = (src, test) => new Promise((res, rej) => {
@@ -83,9 +100,10 @@
         <button class="btn sec" id="monRetry" type="button" aria-label="หาตำแหน่งใหม่">📍 ตำแหน่งใหม่</button></div>
       <div class="mon-quota small"><span>สู้แล้ววันนี้ <b>${M.kills_today}/${M.daily_max}</b> ตัว</span><div class="bar"><div style="width:${Math.min(100, Math.round(M.kills_today / M.daily_max * 100))}%;background:var(--exp)"></div></div></div>
       ${t ? `<div class="card wood mon-hero st-${s.st}">
-        <div class="mon-portrait" aria-hidden="true">${k[0]}</div>
-        <div class="mon-info"><b class="mon-name">${esc(t.name)}</b> <span class="rank">Lv.${t.level}</span>
-          <div class="small" style="color:var(--on-wood-muted)">${k[1]} · รางวัล +${num(t.exp)} EXP${t.gold ? ` · +${num(t.gold)} G` : ''}</div></div>
+        ${portrait(t)}
+        <div class="frame mp-plate"><div class="mp-l1"><b class="mon-name">${esc(t.name)}</b> <span class="rank">Lv.${t.level}</span></div>
+          <div class="mp-l2"><span class="small muted">${sceneOf(t).label ? esc(sceneOf(t).label) + ' · ' : ''}ห่าง ${num(t.distance_m)} ม.</span>${diff(t)}</div></div>
+        <div class="mon-info small mp-reward">${k[1]} · รางวัล +${num(t.exp)} EXP${t.gold ? ` · +${num(t.gold)} G` : ''}</div>
         <p class="mon-why" role="status">${esc(s.text)}</p>
         ${s.go ? `<div class="mon-dist" aria-hidden="true"><span>${num(t.distance_m)} ม.</span><div class="bar dark"><div style="width:${Math.max(4, Math.min(100, Math.round(M.radius_m / Math.max(t.distance_m, 1) * 100)))}%;background:var(--gold-500)"></div></div><span>${M.radius_m} ม.</span></div>` : ''}
         ${s.ok ? `<button class="btn action mon-big" data-fight="${esc(t.id)}" type="button">⚔️ สู้</button>`
@@ -95,8 +113,8 @@
           : `<button class="btn mon-big" type="button" disabled>${s.btn}</button>${s.fix === 'other' && others.length ? '<span class="small" style="color:var(--on-wood-muted);text-align:center">เลือกตัวอื่นด้านล่างได้</span>' : ''}`}
         <span class="small mon-safe">⚠️ ห้ามเล่นขณะเดินข้ามถนน ขี่ หรือขับรถ</span>
       </div>` : `<div class="empty">ยังไม่มีมอนสเตอร์ในรัศมี 5 กม. จากคุณ<br><span class="small muted">ทีมงานจะวางมอนสเตอร์ตามสถานที่ต่าง ๆ เรื่อย ๆ — แวะมาดูใหม่นะ</span></div>`}
-      ${others.length ? `<h2 class="mon-sub">ตัวอื่นใกล้ ๆ</h2><div class="stack" style="gap:8px">${others.map((m) => { const x = status(m), kk = KIND[m.kind] || ['👾', '']; return `<button type="button" class="mon-row st-${x.st}" data-monsel="${esc(m.id)}">
-          <span class="mon-row-ico" aria-hidden="true">${kk[0]}</span><span class="mon-row-main"><b>${esc(m.name)}</b> <span class="small">Lv.${m.level}</span><span class="small mon-row-st">${x.ok ? '✓ สู้ได้เลย' : esc(x.text)}</span></span><span class="mon-row-go" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''}
+      ${others.length ? `<h2 class="mon-sub">ตัวอื่นใกล้ ๆ</h2><div class="stack" style="gap:8px">${others.map((m) => { const x = status(m); return `<button type="button" class="mon-row st-${x.st}" data-monsel="${esc(m.id)}">
+          ${portrait(m, 'sm')}<span class="mon-row-main"><b>${esc(m.name)}</b> <span class="small">Lv.${m.level}</span>${diff(m)}<span class="small mon-row-st">${x.ok ? '✓ สู้ได้เลย' : esc(x.text)}</span></span><span class="mon-row-go" aria-hidden="true">›</span></button>`; }).join('')}</div>` : ''}
       ${M.monsters.length ? '<details class="mon-mapbox" id="monMapBox"' + (S.monMap ? ' open' : '') + '><summary class="btn sec mon-mapbtn"><span class="mm-show">🗺️ ดูแผนที่</span><span class="mm-hide">ซ่อนแผนที่</span></summary><div id="monMap" class="radar" aria-label="แผนที่มอนสเตอร์"></div></details>' : ''}`;
     if (S.monMap) drawMap();
   }
@@ -132,6 +150,59 @@
     return g;
   }
 
+  /* ---------- battle backdrop: painted scene behind the 3D canvas (original silhouettes, CSS sky + ground) ---------- */
+  const GROUND = { plain: 0x6f7a3e, market: 0x8a6a4a, water: 0x7f7468, forest: 0x4f6a35, city: 0x5c5866 };
+  function sceneArt(id) {
+    const P = [], r = (x, y, w, h, f, o) => P.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}"${o != null ? ` opacity="${o}"` : ''}/>`);
+    const hills = (y, f, o) => P.push(`<path d="M0 ${y} Q50 ${y - 34} 110 ${y - 12} T230 ${y - 18} T340 ${y - 8} T400 ${y - 20} V260 H0Z" fill="${f}" opacity="${o}"/>`);
+    const cloud = (x, y, s) => P.push(`<g fill="#fff6e0" opacity=".45"><ellipse cx="${x}" cy="${y}" rx="${26 * s}" ry="${9 * s}"/><ellipse cx="${x + 14 * s}" cy="${y - 6 * s}" rx="${15 * s}" ry="${9 * s}"/></g>`);
+    if (id === 'market') {
+      P.push('<circle cx="300" cy="70" r="30" fill="#ffe6a8" opacity=".55"/><circle cx="300" cy="70" r="20" fill="#fff0c8" opacity=".8"/>'); cloud(90, 50, 1.1);
+      for (let i = 0; i < 7; i++) r(i * 62 - 8, 150 - (i % 3) * 22, 52, 140, '#6e4a3c', 0.55);
+      for (let i = 0; i < 5; i++) {
+        const x = i * 90 - 20;
+        r(x + 4, 196, 5, 64, '#3a2416'); r(x + 77, 196, 5, 64, '#3a2416'); r(x, 226, 86, 34, '#5a3a26');
+        P.push(`<path d="M${x - 6} 200 L${x + 6} 176 H${x + 80} L${x + 92} 200Z" fill="#f3e2bd"/>`);
+        for (let k = 0; k < 4; k++) P.push(`<path d="M${x + 6 + k * 19} 176 h9.5 l-3 24 h-12.5z" fill="${i % 2 ? '#2f6f6a' : '#b3392a'}"/>`);
+        P.push(`<path d="M${x - 6} 200 q8 7 16 0 q8 7 16 0 q8 7 16 0 q8 7 16 0 q8 7 16 0 q8 7 16 0" fill="none" stroke="${i % 2 ? '#2f6f6a' : '#b3392a'}" stroke-width="3"/>`);
+      }
+      P.push('<path d="M0 140 Q100 162 200 146 T400 150" fill="none" stroke="#3a2416" stroke-width="1.2" opacity=".7"/>');
+      [30, 90, 150, 210, 270, 330, 390].forEach((x, i) => P.push(`<circle cx="${x}" cy="${148 + (i % 2) * 5}" r="11" fill="#ffd27a" opacity=".22"/><circle cx="${x}" cy="${148 + (i % 2) * 5}" r="5" fill="#ffb84a"/>`));
+    } else if (id === 'water') {
+      hills(190, '#6f8aa0', 0.55); hills(212, '#55707a', 0.7); cloud(70, 60, 1.2); cloud(300, 40, 1);
+      P.push('<path d="M-10 168 H410 V184 H-10Z" fill="#5e4a3e"/>');
+      P.push('<path d="M-10 184 H410 V214 H352 A42 30 0 0 0 268 214 H242 A42 30 0 0 0 158 214 H132 A42 30 0 0 0 48 214 H-10Z" fill="#6e5848"/>');
+      for (let x = -4; x < 410; x += 14) r(x, 154, 3, 14, '#5e4a3e');
+      r(-10, 152, 420, 4, '#5e4a3e');
+      [0, 120, 230, 336].forEach((x) => r(x - 6, 214, 22, 46, '#57463a'));
+      P.push('<g stroke="#e6f4f6" stroke-width="2" stroke-linecap="round" opacity=".5"><path d="M30 238h40M150 246h28M260 236h46M340 250h30M90 254h22"/></g>');
+    } else if (id === 'forest') {
+      hills(178, '#7fa07a', 0.45);
+      for (let i = 0; i < 12; i++) { const x = i * 36 - 6, h = 60 + (i * 37) % 34; P.push(`<path d="M${x} ${214 - h} L${x + 22} 214 H${x - 22}Z" fill="#3f5f3a" opacity=".7"/>`); }
+      P.push('<g fill="#fff6c8" opacity=".09"><path d="M120 0 L170 0 L230 260 L150 260Z"/><path d="M260 0 L290 0 L330 260 L280 260Z"/></g>');
+      for (let i = 0; i < 6; i++) {
+        const x = i * 78 - 10 + (i % 2) * 10, y = 196 - (i % 3) * 8;
+        r(x - 5, y, 10, 64, '#3a2a1c');
+        P.push(`<g fill="${i % 2 ? '#2f4b2a' : '#35552e'}"><circle cx="${x}" cy="${y - 10}" r="30"/><circle cx="${x - 22}" cy="${y + 6}" r="20"/><circle cx="${x + 22}" cy="${y + 4}" r="22"/></g>`);
+      }
+    } else if (id === 'city') {
+      for (let i = 0; i < 9; i++) r(i * 46 - 8, 120 - (i * 53) % 60, 40, 160, '#4b3f63', 0.65);
+      for (let i = 0; i < 7; i++) {
+        const x = i * 60 - 4, h = 70 + (i * 41) % 70, y = 230 - h;
+        r(x, y, 52, h + 30, '#2e2740');
+        for (let wy = y + 10; wy < 222; wy += 16) for (let wx = x + 8; wx < x + 46; wx += 14) if ((wx * 7 + wy * 3 + i) % 5) r(wx, wy, 6, 8, '#ffd27a', 0.75);
+      }
+      P.push('<circle cx="330" cy="34" r="14" fill="#fff0d0" opacity=".8"/><circle cx="336" cy="30" r="12" fill="#5a4778"/>');
+    } else {
+      cloud(80, 50, 1.3); cloud(290, 70, 1); cloud(200, 30, 0.8);
+      hills(176, '#8a6f8a', 0.45);
+      P.push('<g fill="#5a4a5a" opacity=".55"><rect x="300" y="122" width="12" height="40"/><rect x="316" y="132" width="22" height="30"/><path d="M298 124 l8 -14 l8 14z M314 134 l13 -16 l13 16z"/></g>');
+      hills(206, '#5e6e3c', 0.9);
+      [[40, 222], [130, 230], [360, 226]].forEach(([x, y]) => P.push(`<path d="M${x - 14} ${y} q4 -14 14 -12 q12 -2 14 12z" fill="#4a4636"/>`));
+    }
+    return `<svg viewBox="0 0 400 260" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">${P.join('')}</svg>`;
+  }
+
   /* ---------- battle scene (Ragnarok-style: click the monster, auto-attack, skills, HP/SP, damage numbers) ---------- */
   function buildHero(T) {
     const g = new T.Group(), mat = (c) => new T.MeshStandardMaterial({ color: c, roughness: 0.7 });
@@ -157,57 +228,112 @@
     const aInt = Math.max(0.55, 1.5 - st.agi * 0.04), mMax = m.hp * 12, mAtk = 3 + m.level * 2.5, mInt = { bat: 1.4, golem: 2.2, dragon: 2.0 }[m.kind] || 1.8;
     const hitCh = Math.min(0.98, Math.max(0.5, 0.75 + (st.dex - m.level) * 0.03)), critCh = Math.min(0.4, 0.02 + st.luk * 0.01), fleeCh = Math.min(0.5, 0.03 + st.agi * 0.01);
     const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let pHp = maxHp, pSp = maxSp, mHp = mMax, engaged = false, over = false, done = false, attacks = 0, t0 = null, last = null, aT = 0, mT = 0, spT = 0, bashCd = 0, healCd = 0, swing = -9, lunge = -9, mShake = -9, raf = 0;
+    const BASH = { sp: 10, cd: 4 }, HEAL = { sp: 15, cd: 8 };
+    let pHp = maxHp, pSp = maxSp, mHp = mMax, engaged = false, over = false, done = false, ended = false, celebrated = false, attacks = 0, t0 = null, last = null, aT = 0, mT = 0, spT = 0, bashCd = 0, healCd = 0, swing = -9, lunge = -9, mShake = -9, mFlash = -9, hFlash = -9, deadAt = -9, raf = 0;
+    const sc = sceneOf(m), ic = (n, f) => (App.icon && App.icon(n, 26)) || f;
+    const pname = (P.display_name || P.username) || 'นักผจญภัย';
+    const meter = (idv, cls, label, now, max, txt) => `<div class="meter lg ${cls}" id="${idv}" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${now}" style="--pct:100"><i></i><b class="meter-l">${txt}</b></div>`;
+    const skill = (idv, ico, name, cost, aria) => `<button class="b-sk" id="${idv}" type="button" aria-label="${aria}"><span class="b-ic" aria-hidden="true">${ico}</span><small>${name}</small>${cost ? `<span class="b-cost" aria-hidden="true">${cost} SP</span>` : ''}<span class="b-cdt" aria-hidden="true"></span></button>`;
 
-    const ov = document.createElement('div'); ov.className = 'battle';
-    ov.innerHTML = `<div class="b-top"><div class="b-mon"><b>${esc(m.name)}</b> <span class="rank">Lv.${m.level}</span><div class="bar b-bar"><div id="bMHp" style="width:100%;background:var(--danger)"></div></div></div><button class="btn sec" id="bFlee" type="button">🏃 หนี</button></div>
-      <div class="b-stage" id="bStage"><div class="b-hint small" id="bHint">แตะมอนสเตอร์เพื่อเริ่มโจมตี</div></div>
-      <div class="b-hud"><div class="b-me"><div class="small"><b>${esc((App.S.profile && (App.S.profile.display_name || App.S.profile.username)) || 'นักผจญภัย')}</b> Lv.${lv}</div>
-        <div class="b-line"><span>HP</span><div class="bar b-bar"><div id="bHp" style="width:100%;background:#3aa86a"></div></div><span id="bHpT">${maxHp}</span></div>
-        <div class="b-line"><span>SP</span><div class="bar b-bar"><div id="bSp" style="width:100%;background:#3a7ad8"></div></div><span id="bSpT">${maxSp}</span></div></div>
-        <div class="b-skills"><button class="b-sk" id="bAtk" type="button">⚔️<small>โจมตี</small></button><button class="b-sk" id="bBash" type="button">💥<small>Bash · 10SP</small></button><button class="b-sk" id="bHeal" type="button">✨<small>ฮีล · 15SP</small></button></div></div>`;
+    const ov = document.createElement('div'); ov.className = 'battle b3 sc-' + sc.id;
+    ov.innerHTML = `<div class="b-top"><div class="frame b-plate b-mon">${portrait(m, 'xs')}<div class="b-pm"><div class="b-pl1"><b>${esc(m.name)}</b><span class="rank">Lv.${m.level}</span></div>
+        ${meter('bMHp', 'hp', 'HP มอนสเตอร์', mMax, mMax, `HP ${mMax}/${mMax}`)}</div></div>
+        <button class="btn sec b-flee" id="bFlee" type="button">🏃 หนี</button></div>
+      <div class="b-stage" id="bStage"><div class="b-scene" aria-hidden="true">${sceneArt(sc.id)}</div><div class="b-flash" id="bFlash" aria-hidden="true"></div>
+        ${sc.label ? `<div class="b-place small" aria-hidden="true">${esc(sc.label)}</div>` : ''}<div class="b-hint small" id="bHint">แตะมอนสเตอร์เพื่อเริ่มโจมตี</div></div>
+      <div class="b-hud"><div class="frame b-plate b-me"><div class="b-pl1"><b>${esc(pname)}</b><span class="rank">Lv.${lv}</span></div>
+          ${meter('bHp', 'hp', 'HP ของคุณ', maxHp, maxHp, `HP ${maxHp}/${maxHp}`)}
+          ${meter('bSp', 'b-spm', 'SP ของคุณ', maxSp, maxSp, `SP ${maxSp}/${maxSp}`)}</div>
+        <div class="b-skills">${skill('bAtk', ic('sword', '⚔️'), 'โจมตี', 0, 'โจมตีอัตโนมัติ')}${skill('bBash', ic('bolt', '💥'), 'Bash', BASH.sp, `Bash โจมตีแรง ใช้ ${BASH.sp} SP`)}${skill('bHeal', ic('vit', '✨'), 'ฮีล', HEAL.sp, `ฮีล ฟื้น HP ใช้ ${HEAL.sp} SP`)}</div></div>`;
     document.body.appendChild(ov); document.body.style.overflow = 'hidden';
     const $b = (x) => ov.querySelector('#' + x), stage = $b('bStage');
 
     let renderer;
     try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true }); }
     catch (e) { ov.remove(); document.body.style.overflow = ''; return toast('เครื่องนี้ยังเปิดฉากต่อสู้ 3 มิติไม่ได้', true); }
-    renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); stage.prepend(renderer.domElement);
-    const scene = new T.Scene(), cam = new T.PerspectiveCamera(48, 1, 0.1, 80);
+    renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setClearColor(0x000000, 0); stage.prepend(renderer.domElement);
+    const scene = new T.Scene(), cam = new T.PerspectiveCamera(42, 1, 0.1, 80);
     scene.add(new T.HemisphereLight(0xfff3d6, 0x3a2618, 1.0)); const dl = new T.DirectionalLight(0xffffff, 0.8); dl.position.set(4, 8, 6); scene.add(dl);
-    const ground = new T.Mesh(new T.CylinderGeometry(5.5, 5.8, 0.3, 40), new T.MeshStandardMaterial({ color: 0x6b4a2e })); ground.position.y = -0.15; scene.add(ground);
-    const ring = new T.Mesh(new T.RingGeometry(4.4, 4.6, 40), new T.MeshBasicMaterial({ color: 0xc9a86a, side: T.DoubleSide })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
-    const HX = -2.1, MX = 2.1, hero = buildHero(T), mon = buildMonster(T, m.kind, m.level); hero.position.set(HX, 0, 0); hero.rotation.y = Math.PI / 2 - 0.3; mon.position.set(MX, 0, 0); mon.rotation.y = -Math.PI / 2 + 0.3; scene.add(hero, mon);
-    const fit = () => { const w = stage.clientWidth || 320, h = stage.clientHeight || 400; renderer.setSize(w, h); cam.aspect = w / h; const d = Math.max(11, 4.2 / (Math.tan(cam.fov * Math.PI / 360) * cam.aspect)); cam.position.set(0, d * 0.42, d); cam.lookAt(0, 1.3, 0); cam.updateProjectionMatrix(); };
+    const gcol = GROUND[sc.id] || GROUND.plain;
+    const ground = new T.Mesh(new T.CylinderGeometry(4.1, 4.3, 0.24, 48), new T.MeshStandardMaterial({ color: gcol, roughness: 0.95 })); ground.position.y = -0.12; scene.add(ground);
+    const ring = new T.Mesh(new T.RingGeometry(3.8, 3.98, 48), new T.MeshBasicMaterial({ color: 0xe8b13a, side: T.DoubleSide, transparent: true, opacity: 0.75 })); ring.rotation.x = -Math.PI / 2; ring.position.y = 0.01; scene.add(ring);
+    const shadowMat = new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
+    const blob = (r) => { const s = new T.Mesh(new T.CircleGeometry(r, 24), shadowMat); s.rotation.x = -Math.PI / 2; s.position.y = 0.02; scene.add(s); return s; };
+    const HX = -1.75, MX = 1.85, hero = buildHero(T), mon = buildMonster(T, m.kind, m.level); hero.position.set(HX, 0, 0); hero.rotation.y = Math.PI / 2 - 0.45; mon.position.set(MX, 0, 0); mon.rotation.y = -Math.PI / 2 + 0.45; scene.add(hero, mon);
+    const hShadow = blob(0.75), mShadow = blob(0.95 + m.level * 0.06); hShadow.position.x = HX; mShadow.position.x = MX;
+    const matsOf = (g) => { const a = []; g.traverse((o) => { if (o.material && o.material.emissive) a.push(o.material); }); return a; };
+    const monMats = matsOf(mon), heroMats = matsOf(hero); let monLit = false, heroLit = false;
+    // frame both fighters (a level-10 dragon is much wider than a slime)
+    scene.updateMatrixWorld(true);
+    const bb = new T.Box3().setFromObject(hero).union(new T.Box3().setFromObject(mon)), cx = (bb.min.x + bb.max.x) / 2, halfW = Math.max(3.2, (bb.max.x - bb.min.x) / 2) + 1.1;
+    const fit = () => {
+      const w = stage.clientWidth || 320, h = stage.clientHeight || 400; renderer.setSize(w, h); cam.aspect = w / h;
+      const d = Math.max(8.5, Math.min(24, halfW / (Math.tan(cam.fov * Math.PI / 360) * cam.aspect) + 1.5));
+      cam.position.set(cx, d * 0.3, d); cam.lookAt(cx, 1.45, 0); cam.updateProjectionMatrix();
+      // line the painted horizon up with where the 3D ground meets the sky
+      const v = new T.Vector3(cx, 0, -60).project(cam); stage.style.setProperty('--hz', Math.max(18, Math.min(62, (-v.y * 0.5 + 0.5) * 100)).toFixed(1) + '%');
+    };
     fit(); window.addEventListener('resize', fit);
 
     const screenOf = (obj, dy) => { const v = new T.Vector3(); obj.getWorldPosition(v); v.y += dy; v.project(cam); return [(v.x * 0.5 + 0.5) * stage.clientWidth, (-v.y * 0.5 + 0.5) * stage.clientHeight]; };
-    const float = (obj, dy, text, cls) => { const [x, y] = screenOf(obj, dy), n = document.createElement('div'); n.className = 'b-num ' + (cls || ''); n.textContent = text; n.style.left = x + 'px'; n.style.top = y + 'px'; stage.appendChild(n); setTimeout(() => n.remove(), 950); };
-    const bars = () => { $b('bMHp').style.width = Math.max(0, mHp / mMax * 100) + '%'; $b('bHp').style.width = Math.max(0, pHp / maxHp * 100) + '%'; $b('bSp').style.width = pSp / maxSp * 100 + '%'; $b('bHpT').textContent = Math.max(0, Math.round(pHp)); $b('bSpT').textContent = Math.floor(pSp); $b('bBash').disabled = pSp < 10 || bashCd > 0 || over; $b('bHeal').disabled = pSp < 15 || healCd > 0 || over; };
+    const float = (obj, dy, text, cls) => {
+      const [x, y] = screenOf(obj, dy), n = document.createElement('div'); n.className = 'b-num ' + (cls || ''); n.setAttribute('aria-hidden', 'true'); n.textContent = text;
+      n.style.left = (x + (Math.random() - 0.5) * 28) + 'px'; n.style.top = y + 'px'; stage.appendChild(n); setTimeout(() => n.remove(), cls === 'crit' ? 1150 : 950);
+    };
+    const shake = () => { if (reduced) return; stage.classList.remove('b-shake'); void stage.offsetWidth; stage.classList.add('b-shake'); };
+    const flashRed = () => { if (reduced) return; const f = $b('bFlash'); f.classList.remove('on'); void f.offsetWidth; f.classList.add('on'); };
+    // meters + skill buttons: only touch the DOM when a shown value changes
+    const seen = {};
+    const setMeter = (idv, val, max, label) => {
+      const v = Math.max(0, Math.round(val)), k = v + '/' + max; if (seen[idv] === k) return; seen[idv] = k;
+      const el = $b(idv); el.style.setProperty('--pct', (v / max * 100).toFixed(1)); el.setAttribute('aria-valuenow', v); el.querySelector('.meter-l').textContent = `${label} ${v}/${max}`;
+    };
+    const setSkill = (idv, cd, cdMax, cost) => {
+      const b = $b(idv), lack = pSp < cost, dis = lack || cd > 0 || over, sec = cd > 0 ? Math.ceil(cd) : 0, p = cd > 0 ? (cd / cdMax).toFixed(3) : '0';
+      const k = `${dis}|${lack}|${sec}|${p}`; if (seen[idv] === k) return; seen[idv] = k;
+      b.disabled = dis; b.classList.toggle('nosp', lack && !over); b.classList.toggle('cooling', cd > 0);
+      b.style.setProperty('--cd', p); b.querySelector('.b-cdt').textContent = sec ? sec + 's' : '';
+    };
+    const bars = () => { setMeter('bMHp', mHp, mMax, 'HP'); setMeter('bHp', pHp, maxHp, 'HP'); setMeter('bSp', Math.floor(pSp), maxSp, 'SP'); setSkill('bBash', bashCd, BASH.cd, BASH.sp); setSkill('bHeal', healCd, HEAL.cd, HEAL.sp); };
     const rnd = () => 0.9 + Math.random() * 0.2;
     const engage = () => { if (over) return; engaged = true; $b('bHint').style.display = 'none'; $b('bAtk').classList.add('on'); };
     const heroHit = (mult, sure) => {
       attacks += 1; swing = lunge = performance.now() / 1000;
       if (!sure && Math.random() > hitCh) return float(mon, 2.6, 'MISS', 'miss');
       const crit = Math.random() < critCh, dmg = Math.max(1, Math.round(atk * mult * rnd() * (crit ? 1.6 : 1)));
-      mHp -= dmg; mShake = performance.now() / 1000; float(mon, 2.6, (crit ? '✦' : '') + dmg, crit ? 'crit' : 'hit');
+      mHp -= dmg; mShake = mFlash = performance.now() / 1000; float(mon, 2.6, String(dmg), crit ? 'crit' : mult > 1 ? 'hit big' : 'hit');
+      if (crit || mult > 1) shake();
     };
     const monHit = () => {
       if (Math.random() < fleeCh) return float(hero, 3.2, 'MISS', 'miss');
-      const dmg = Math.max(1, Math.round((mAtk * rnd()) - st.vit * 0.4)); pHp -= dmg; float(hero, 3.2, dmg, 'hurt');
-      hero.position.x = HX - 0.12; setTimeout(() => { hero.position.x = HX; }, 90);
+      const dmg = Math.max(1, Math.round((mAtk * rnd()) - st.vit * 0.4)); pHp -= dmg; hFlash = performance.now() / 1000; float(hero, 3.2, '-' + dmg, 'hurt');
+      shake(); flashRed();
     };
     const finish = async (won) => {
-      over = true; engaged = false; bars();
-      const box = document.createElement('div'); box.className = 'mon-win';
-      if (!won) { box.innerHTML = '<div style="font-size:46px">💀</div><b>แพ้แล้ว</b><div class="small">เลเวลหรือค่าสถานะยังไม่พอ — เก็บ EXP จากกิจวัตรและเควสต์แล้วกลับมาใหม่</div><button class="btn sec" id="bClose" type="button">กลับ</button>'; stage.appendChild(box); $b('bClose').onclick = close; return; }
-      box.innerHTML = '<div style="font-size:46px">🏆</div><b>ชนะแล้ว!</b><div class="small">กำลังบันทึกรางวัล…</div>'; stage.appendChild(box); mon.visible = false;
+      if (ended) return; ended = true; over = true; engaged = false; bars(); $b('bAtk').classList.remove('on');
+      const box = document.createElement('div'); box.className = 'mon-win b-end frame light'; box.setAttribute('role', 'status');
+      if (!won) {
+        box.classList.add('b-lose');
+        box.innerHTML = `<span class="seal teal" aria-hidden="true">${(App.icon && App.icon('shield', 24)) || '🛡'}</span><b class="b-endt">เกือบแล้ว!</b>
+          <p class="b-endp">${esc(m.name)} ยังรออยู่ที่เดิม — พักหายใจสักครู่ แล้วลองอีกครั้งได้เลย</p>
+          <p class="b-endp muted small">เคล็ดลับ: กด ฮีล ตอน HP เหลือน้อย · ใส่การ์ดในเด็คเพื่อเพิ่มค่าสถานะ</p>
+          <div class="b-endb"><button class="btn action" id="bRetry" type="button">สู้อีกครั้ง</button><button class="btn sec" id="bClose" type="button">กลับ</button></div>`;
+        stage.appendChild(box); $b('bClose').onclick = close; $b('bRetry').onclick = () => { close(); startFight(m.id); }; $b('bRetry').focus({ preventScroll: true }); return;
+      }
+      deadAt = performance.now() / 1000; if (reduced) mon.visible = false;
+      box.innerHTML = `<span class="seal gold" aria-hidden="true">${(App.icon && App.icon('sword', 24)) || '🏆'}</span><b class="b-endt">ชนะแล้ว!</b><p class="b-endp small">กำลังบันทึกรางวัล…</p>`; stage.appendChild(box);
       const dur = Math.max(0.1, (performance.now() - t0) / 1000);
       let p = M.pos; try { p = await getPos(); } catch (_) { /* keep the position the fight started at */ }
       const r = await rpc('defeat_monster', { p_monster: m.id, p_lat: p.lat, p_lng: p.lng, p_taps: attacks, p_duration_s: dur });
-      box.innerHTML = r && r !== true ? `<div style="font-size:46px">🏆</div><b>ชนะแล้ว!</b><div>+${r.exp} EXP${r.gold ? ` · +${r.gold} G` : ''}</div><button class="btn primary" id="bClose" type="button">เสร็จสิ้น</button>`
-        : '<div style="font-size:40px">⚠️</div><b>บันทึกชัยชนะไม่ได้</b><div class="small">ดูข้อความแจ้งเตือนด้านบน</div><button class="btn sec" id="bClose" type="button">ปิด</button>';
+      const okR = r && r !== true;
+      box.innerHTML = okR ? `<span class="seal gold" aria-hidden="true">${(App.icon && App.icon('sword', 24)) || '🏆'}</span><b class="b-endt">ชนะแล้ว!</b><p class="b-endp">+${num(r.exp)} EXP${r.gold ? ` · +${num(r.gold)} G` : ''}</p><div class="b-endb"><button class="btn primary" id="bClose" type="button">เสร็จสิ้น</button></div>`
+        : `<span class="seal" aria-hidden="true">!</span><b class="b-endt">บันทึกชัยชนะไม่ได้</b><p class="b-endp small">ดูข้อความแจ้งเตือนด้านบน</p><div class="b-endb"><button class="btn sec" id="bClose" type="button">ปิด</button></div>`;
       $b('bClose').onclick = close;
+      // the victory moment: one banner per fight, then back to the monster list
+      if (okR && App.celebrate && !celebrated) {
+        celebrated = true;
+        App.celebrate({ kind: 'win', title: 'ชนะแล้ว!', sub: m.name + (sc.label ? ' · ' + sc.label : ''), exp: r.exp, gold: r.gold }).then(() => close());
+      }
     };
     const frame = (ts) => {
       if (done) return;
@@ -226,7 +352,15 @@
       hero.position.x = HX + (lg < 0.3 && !reduced ? Math.sin(lg / 0.3 * Math.PI) * 0.9 : 0);
       mon.position.x = MX + (sh < 0.2 && !reduced ? Math.sin(sh * 50) * 0.15 : 0);
       if (!reduced) { hero.position.y = Math.abs(Math.sin(now * 2)) * 0.05; if (!over) mon.position.y = Math.abs(Math.sin(now * 2 + 1)) * 0.1; }
-      if (over && mHp <= 0) mon.rotation.z = Math.min(Math.PI / 2, mon.rotation.z + dt * 3);
+      hShadow.position.x = hero.position.x; mShadow.position.x = mon.position.x;
+      // hit flash: the struck model glows for a blink
+      const mOn = !reduced && t - mFlash < 0.1, hOn = !reduced && t - hFlash < 0.12;
+      if (mOn !== monLit) { monLit = mOn; monMats.forEach((x) => x.emissive.setHex(mOn ? 0x7a5a3a : 0x000000)); }
+      if (hOn !== heroLit) { heroLit = hOn; heroMats.forEach((x) => x.emissive.setHex(hOn ? 0x8a1a10 : 0x000000)); }
+      if (over && mHp <= 0 && mon.visible) {
+        const k = t - deadAt; mon.rotation.z = Math.min(Math.PI / 2, k * 4); mon.position.y = -Math.max(0, k - 0.35) * 1.5;
+        if (k > 0.9) { mon.visible = false; mShadow.visible = false; }
+      }
       renderer.render(scene, cam); raf = requestAnimationFrame(frame);
     };
     raf = requestAnimationFrame(frame);
@@ -234,8 +368,8 @@
     const ray = new T.Raycaster();
     renderer.domElement.addEventListener('pointerdown', (ev) => { const r = renderer.domElement.getBoundingClientRect(); ray.setFromCamera({ x: ((ev.clientX - r.left) / r.width) * 2 - 1, y: -((ev.clientY - r.top) / r.height) * 2 + 1 }, cam); if (ray.intersectObject(mon, true).length) engage(); });
     $b('bAtk').onclick = engage;
-    $b('bBash').onclick = () => { if (over || pSp < 10 || bashCd > 0) return; engage(); pSp -= 10; bashCd = 4; heroHit(2.5, true); };
-    $b('bHeal').onclick = () => { if (over || pSp < 15 || healCd > 0) return; engage(); pSp -= 15; healCd = 8; const h = Math.round(maxHp * 0.25); pHp = Math.min(maxHp, pHp + h); float(hero, 3.2, '+' + h, 'heal'); };
+    $b('bBash').onclick = () => { if (over || pSp < BASH.sp || bashCd > 0) return; engage(); pSp -= BASH.sp; bashCd = BASH.cd; heroHit(2.5, true); };
+    $b('bHeal').onclick = () => { if (over || pSp < HEAL.sp || healCd > 0) return; engage(); pSp -= HEAL.sp; healCd = HEAL.cd; const h = Math.round(maxHp * 0.25); pHp = Math.min(maxHp, pHp + h); float(hero, 3.2, '+' + h, 'heal'); };
     // leaving the fight frees everything: animation loop, listeners, geometries, materials, GPU context
     function close() {
       if (done) return; done = true; cancelAnimationFrame(raf);
