@@ -98,7 +98,7 @@
         <ol><li><b class="num">1</b> เลือกกิจวัตร</li><li><b class="num">2</b> กดทำ</li><li><b class="num">3</b> รับ EXP</li></ol></details>` : '';
     return `<div class="frame hero hero-c">
       <div class="hero-top"><b class="hero-hi">${partOfDay()} ${esc(playerName())}</b>
-        <span class="hero-streak" aria-label="ทำต่อเนื่อง ${D.streak} วัน">🔥 <b class="num">${D.streak}</b> วัน</span></div>
+        <span class="hero-streak" aria-label="ทำต่อเนื่อง ${D.streak} วัน">${ic('flame', 16, '🔥')} <b class="num">${D.streak}</b> วัน</span></div>
       <div class="hero-xp"><span class="hero-lv num">Lv.${D.level}</span>
         <div class="meter hero-meter" style="--pct:${lvPct}" role="progressbar" aria-label="EXP สู่เลเวล ${D.level + 1}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${lvPct}" aria-valuetext="${num(cur)} จาก ${num(need)} EXP"><i></i></div>
         <span class="hero-xpn num">${num(cur)}/${num(need)}</span></div>
@@ -234,8 +234,8 @@
             <div style="flex:1;min-width:0"><div>${esc(h.title)} <span class="gold" style="font-size:13px">+${h.exp}</span></div>
               <div class="small muted">${h.count}/${h.max} วันนี้${h.verify === 'location' ? ' · เช็กอินที่ ' + (PLACE[h.place] || 'จุดที่ตั้งไว้') : ''}${isGps ? ' · วัดระยะด้วย GPS' : ''}${proof ? ' · แนบรูป' : ''}${h.verify === 'parent' && H.has_parent ? ' · ผู้ปกครองรับรอง' : ''}${can ? '' : ' · <span style="color:var(--danger-ink)">' + esc(blockText(h)) + '</span>'}</div>
               ${h.hint ? `<div class="small muted">${esc(h.hint)}</div>` : ''}</div>
-            ${isGps ? `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="walkstart" data-id="${h.id}" ${can ? '' : 'disabled'}${h.count >= h.max ? ' aria-label="ทำครบแล้ววันนี้"' : ''}>${h.count >= h.max ? '✓' : '🚶 เริ่มเดิน'}</button>`
-              : proof && can ? `<label class="btn action sm" style="cursor:pointer">📷 ทำแล้ว<input type="file" accept="image/*" capture="environment" data-hphoto="${h.id}" hidden></label>`
+            ${isGps ? `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="walkstart" data-id="${h.id}" ${can ? '' : 'disabled'}${h.count >= h.max ? ' aria-label="ทำครบแล้ววันนี้"' : ''}>${h.count >= h.max ? '✓' : ic('agi', 18, '🚶') + ' เริ่มเดิน'}</button>`
+              : proof && can ? `<label class="btn action sm" style="cursor:pointer">${ic('camera', 18, '📷')} ทำแล้ว<input type="file" accept="image/*" capture="environment" data-hphoto="${h.id}" hidden></label>`
               : `<button class="btn ${can ? 'action' : 'sec'} sm" data-p="habit" data-id="${h.id}" data-loc="${h.verify === 'location' ? 1 : 0}" ${can ? '' : 'disabled'}${h.count >= h.max ? ' aria-label="ทำครบแล้ววันนี้"' : ''}>${h.count >= h.max ? '✓' : 'ทำแล้ว'}</button>`}
           </div>`; }).join('')}</div>`; }).join('')}
       ${needPlace.length ? `<div class="card stack"><b>ตำแหน่งสำหรับเช็กอิน</b>

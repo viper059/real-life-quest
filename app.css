@@ -1736,3 +1736,22 @@ button.jx-face:active{transform:translateY(1px)}
   .jx-up{animation:none}
   button.jx-face:active,.step.jx-minus:not(:disabled):active{transform:none}
 }
+
+/* ==== P3 cleanup ==== (chrome emoji → App.icon · locked+urgent seal stays red · lock badge clear of the seal glyph) */
+/* locked + urgent poster: desaturated-but-red seal and a red "ด่วน" tag, so urgency survives the locked grey-out */
+.qb.is-locked.is-urgent .qb-seal{filter:saturate(.6)}
+.qb.is-locked.is-urgent .qb-top{filter:none}
+.qb.is-locked.is-urgent .qb-top>:not(.qb-urgent){filter:grayscale(.75)}
+/* lock badge: below the seal in the seal column (was on the seal's lower-right, covering part of the glyph) */
+.qb.qb-bounty.is-locked .qb-lockbadge{top:78px;left:23px;right:auto;width:28px;height:28px}
+.qb-lockbadge .ico{width:15px;height:15px}
+/* inline chrome icons sit on the text baseline and inherit the text colour */
+.qb-meta>span .ico,.qb-urgent .ico,.qb-instant .ico,.qb-card .ico,.qs-facts dt .ico{width:14px;height:14px;vertical-align:-.15em}
+.qs-facts dt .ico{width:16px;height:16px}
+.btn.qb-unlock>span[aria-hidden] .ico{width:18px;height:18px;vertical-align:-.2em}
+.qb-chip .ico,.seg button .ico{width:18px;height:18px}
+.seg button .ico{margin-right:2px;vertical-align:-.2em}
+.mon-fail-ico .ico{width:40px;height:40px;color:var(--danger-ink,#a32a1c)}
+.mon-safe .ico{width:16px;height:16px}
+.b3 .b-flee{display:inline-flex;align-items:center;gap:6px}
+.hero-streak .ico{width:16px;height:16px;color:var(--gold-500);vertical-align:-.2em}

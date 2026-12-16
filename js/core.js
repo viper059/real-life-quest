@@ -740,6 +740,8 @@
    *   Stats:      str (fist) · agi (winged boot) · vit (heart) · int (book) · dex (target) · luk (clover)
    *   Categories: home · work · study · health · online · delivery · fight
    *   Items/UI:   coin · crystal · star · lock · key · sword · shield · scroll · check · chest · paw · bolt · plus
+   *   Chrome (P3 cleanup): pin (location) · clock · user · flame (urgent/streak) · map · exit (flee/leave) · sun (today)
+   *               unlock · calendar · warn (triangle !) · link · chat · camera · palette · hall (association/pillared)
    *   Aliases (quest CATS keys): general→scroll · tutor→study · repair→work · electric→bolt · family→home
    *   Output: <svg class="ico ico-NAME" width=size height=size ...>. Colour it with CSS `color`.
    *
@@ -784,12 +786,33 @@
     bolt: '<path d="M13.5 2.5 5 13.5h6l-1 8 8.5-11h-6z"/>',
     plus: '<path d="M12 5v14M5 12h14"/>'
   };
-  const IC_ALIAS = { general: 'scroll', tutor: 'study', repair: 'work', electric: 'bolt', family: 'home' };
+  // P3 cleanup: chrome icons that replace UI emoji (same 24-grid, 2px round stroke)
+  Object.assign(IC, {
+    pin: '<path d="M12 21s-6.5-6.1-6.5-11.3a6.5 6.5 0 0 1 13 0C18.5 14.9 12 21 12 21z"/><circle cx="12" cy="9.6" r="2.4"/>',
+    clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    user: '<circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/>',
+    flame: '<path d="M12 21c-3.9 0-6.5-2.7-6.5-6.2 0-3.6 2.6-5.6 3.9-8.8.9 1.6 1.2 2.9 1.1 4.3 1.6-1.4 2.6-3.6 2.4-6.8 3.4 2.3 5.6 6 5.6 10.4 0 3.8-2.6 6.5-6.5 6.5z"/><path d="M12 21c-1.6 0-2.7-1.1-2.7-2.6 0-1.6 1.4-2.6 2.7-4.4 1.3 1.8 2.7 2.8 2.7 4.4 0 1.5-1.1 2.6-2.7 2.6z"/>',
+    map: '<path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/>',
+    exit: '<path d="M14 4h4.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H14"/><path d="M9.5 8 5.5 12l4 4"/><path d="M5.5 12H15"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+    unlock: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 7.7-1.6"/><path d="M12 14.5v2.5"/>',
+    calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>',
+    warn: '<path d="M12 3.5 21.5 20h-19z"/><path d="M12 10v4.5"/><circle cx="12" cy="17.3" r=".7" fill="currentColor"/>',
+    link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    chat: '<path d="M4 5.5h16v10.5H10l-4.5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+    camera: '<path d="M3.5 8.5A1.5 1.5 0 0 1 5 7h2.5L9 4.5h6L16.5 7H19a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 19 20H5a1.5 1.5 0 0 1-1.5-1.5z"/><circle cx="12" cy="13" r="3.5"/>',
+    palette: '<path d="M12 3.5a8.5 8.5 0 0 0 0 17c1.3 0 1.9-.9 1.6-2-.4-1.4.4-2.5 1.9-2.5h2.2a3.3 3.3 0 0 0 3.3-3.3C21 7.3 17 3.5 12 3.5z"/><circle cx="7.8" cy="11" r="1.2" fill="currentColor"/><circle cx="10.5" cy="7.4" r="1.2" fill="currentColor"/><circle cx="15" cy="7.6" r="1.2" fill="currentColor"/>',
+    hall: '<path d="M3 9.5 12 4l9 5.5z"/><path d="M5.5 10.5v7.5M10 10.5v7.5M14 10.5v7.5M18.5 10.5v7.5M3 20.5h18"/>'
+  });
+  const IC_ALIAS = { run: 'exit', flee: 'exit', location: 'pin', urgent: 'flame', today: 'sun', general: 'scroll', tutor: 'study', repair: 'work', electric: 'bolt', family: 'home' };
   function icon(name, size) {
-    const k = IC[name] ? name : IC_ALIAS[name], d = k && IC[k]; if (!d) return '';
+    const own = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+    const k = own(IC, name) ? name : own(IC_ALIAS, name) ? IC_ALIAS[name] : null, d = k && IC[k]; if (!d) return '';
     const s = Math.max(8, Math.min(256, Number(size) || 20));
     return `<svg class="ico ico-${k}" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
   }
+  // P3 cleanup: index.html's quest sub-tab still carries a ☀️ emoji — swap it for the sun icon (label text unchanged)
+  (() => { const b = document.querySelector('[data-qsub="plan"]'); if (b && /☀/.test(b.textContent)) b.innerHTML = icon('sun', 18) + ' วันนี้'; })();
 
   const reduced = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const CEL = {

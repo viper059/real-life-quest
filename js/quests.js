@@ -24,11 +24,13 @@
   // Show a spinner on the button we pressed (rpc() marks the last tapped button, which is the dialog's after App.ask).
   const busy = (b, on) => { if (!b) return; b.disabled = on; b.classList.toggle('busy', on); if (on) b.setAttribute('aria-busy', 'true'); else b.removeAttribute('aria-busy'); };
   const coin = (q) => `<span class="coin-ico g" aria-hidden="true">${q && q.family_id ? 'G' : '฿'}</span>`;
+  // P3 cleanup: chrome glyphs come from App.icon (emoji only as a fallback when the kit is missing)
+  const ic = (k, s, fb) => (App.icon && App.icon(k, s)) || fb;
   const distText = (q) => {
-    if (q.remote) return '💻 ออนไลน์';
+    if (q.remote) return ic('online', 14, '💻') + ' ออนไลน์';
     if (q.approx_lat == null) return '';
     const d = S.myPos ? distanceKm(S.myPos, { lat: +q.approx_lat, lng: +q.approx_lng }) : null;
-    return d == null ? '📍 มีหน้างาน' : '📍 ' + (d < 1 ? Math.round(d * 1000) + ' ม.' : d.toFixed(1) + ' กม.');
+    return d == null ? ic('pin', 14, '📍') + ' มีหน้างาน' : ic('pin', 14, '📍') + ' ' + (d < 1 ? Math.round(d * 1000) + ' ม.' : d.toFixed(1) + ' กม.');
   };
 
   // What the board should tell me before I open the quest.
@@ -107,28 +109,28 @@
     const c = CATS[q.category] || CATS.general, mins = urgentLeft(q), urgent = mins > 0, cta = cardCta(q, ctx);
     const card = q.reward_card ? (S.cards || []).find((x) => x.id === q.reward_card) : null;
     const st = q.dispute_open ? 'dispute' : q.status;
-    const meta = [distText(q), '⏱ ' + hours(q.est_minutes),
-      ctx === 'board' || ctx === 'applied' ? '👤 ' + esc(nameOf(q.poster)) + ' · ' + rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count) : '',
-      q.due_at ? '📅 ส่งภายใน ' + when(q.due_at) : ''].filter(Boolean);
+    const meta = [distText(q), ic('clock', 14, '⏱') + ' ' + hours(q.est_minutes),
+      ctx === 'board' || ctx === 'applied' ? ic('user', 14, '👤') + ' ' + esc(nameOf(q.poster)) + ' · ' + rating(q.poster && q.poster.poster_rating_sum, q.poster && q.poster.poster_rating_count) : '',
+      q.due_at ? ic('calendar', 14, '📅') + ' ส่งภายใน ' + when(q.due_at) : ''].filter(Boolean);
     const locked = cta.kind === 'lock', seal = sealOf(q), price = priceOf(q);
     // locked: a ghost button that says how to unlock (opening the quest shows the unlock step) — never a dead end
-    const btn = locked ? `<span class="btn qb-cta qb-unlock"><span aria-hidden="true">🔓</span><span>ปลดล็อก: ${esc(cta.text)}</span></span>`
+    const btn = locked ? `<span class="btn qb-cta qb-unlock"><span aria-hidden="true">${ic('unlock', 18, '🔓')}</span><span>ปลดล็อก: ${esc(cta.text)}</span></span>`
       : ['wait', 'done'].includes(cta.kind) ? `<span class="qb-wait${cta.kind === 'done' ? ' ok' : ''}">${esc(cta.text)}</span>`
         : `<span class="btn ${cta.kind} qb-cta">${esc(cta.text)}</span>`;
     return `<button type="button" class="card q qb qb-bounty${urgent ? ' is-urgent' : ''}${locked ? ' is-locked' : ''}" data-quest="${q.id}" style="--qb-rib:${price.w}px">
-      <span class="seal ${locked ? 'brown' : seal.tone} qb-seal" aria-hidden="true">${seal.html}</span>
+      <span class="seal ${locked ? (urgent ? 'red' : 'brown') : seal.tone} qb-seal" aria-hidden="true">${seal.html}</span>
       ${locked ? `<span class="qb-lockbadge" aria-hidden="true">${ico('lock', 15) || '🔒'}</span><span class="qsr">ยังรับไม่ได้ · </span>` : ''}
       ${price.html}
       <span class="qb-top">
-        ${urgent ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
+        ${urgent ? `<span class="tag qb-urgent">${ic('flame', 14, '🔥')} ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span>
         ${q.rank !== 'F' ? `<span class="rank">ขั้น ${esc(q.rank)}</span>` : ''}
-        ${q.instant && q.status === 'open' ? '<span class="tag qb-instant">⚡ รับได้ทันที</span>' : ''}
+        ${q.instant && q.status === 'open' ? `<span class="tag qb-instant">${ic('bolt', 14, '⚡')} รับได้ทันที</span>` : ''}
         ${ctx !== 'board' ? `<span class="qb-st st-${st}">${esc(q.dispute_open ? 'มีข้อพิพาท' : QSTATUS[q.status])}</span>` : ''}
       </span>
       <h3>${esc(q.title)}</h3>
       <span class="qb-meta">${meta.map((m) => `<span>${m}</span>`).join('')}</span>
-      ${q.reward_card ? `<span class="tag qb-card">🎴 รางวัลการ์ด${card ? ' · ' + esc(card.name) : ''}</span>` : ''}
+      ${q.reward_card ? `<span class="tag qb-card">${ic('scroll', 14, '🎴')} รางวัลการ์ด${card ? ' · ' + esc(card.name) : ''}</span>` : ''}
       <span class="qb-foot">
         <span class="qb-exp num">+${num(q.reward_exp)} EXP</span>
         ${btn}
@@ -137,7 +139,7 @@
   }
   // One empty/loading/error look everywhere on the board, "my quests" and the quest sheet.
   const emptyBox = (title, sub, post, em, extra) => `<div class="empty qb-empty frame light"><div class="qb-empty-ico seal brown" aria-hidden="true">${em || ico('scroll', 24) || '📜'}</div><b>${title}</b>${sub ? `<span class="small">${sub}</span>` : ''}${post ? '<button type="button" class="btn primary" data-post>+ โพสต์เควสต์แรก</button>' : ''}${extra || ''}</div>`;
-  const list = (items, ctx, empty) => items.length ? items.map((q) => questCard(q, ctx)).join('') : (typeof empty === 'string' ? (empty ? emptyBox(empty, '', false, '🗒️') : '') : emptyBox(...empty));
+  const list = (items, ctx, empty) => items.length ? items.map((q) => questCard(q, ctx)).join('') : (typeof empty === 'string' ? (empty ? emptyBox(empty, '', false) : '') : emptyBox(...empty));
 
   /* ---------- board ---------- */
   let onlyUrgent = false;
@@ -189,9 +191,9 @@
     // 'ทั้งหมด' first (always on screen, also clears the urgent filter), then view tools, then the categories
     const left = chipsRow.scrollLeft;
     chipsRow.innerHTML = chip('data-cat="all"', S.cat === 'all' && !onlyUrgent, `ทั้งหมด <span class="qb-n">${count('all')}</span>`)
-      + chip('data-f="map"', S.view === 'map', '🗺 แผนที่')
-      + chip('data-f="near"', S.near, '📍 ใกล้ฉัน')
-      + (nUrgent || onlyUrgent ? chip('data-f="urgent"', onlyUrgent, `🔥 ด่วน <span class="qb-n">${nUrgent}</span>`, ' hot') : '')
+      + chip('data-f="map"', S.view === 'map', ic('map', 18, '🗺') + ' แผนที่')
+      + chip('data-f="near"', S.near, ic('pin', 18, '📍') + ' ใกล้ฉัน')
+      + (nUrgent || onlyUrgent ? chip('data-f="urgent"', onlyUrgent, `${ic('flame', 18, '🔥')} ด่วน <span class="qb-n">${nUrgent}</span>`, ' hot') : '')
       + '<span class="qb-sep" aria-hidden="true"></span>'
       + cats.slice(1).map((k) => { const n = count(k); return !n && S.cat !== k ? '' : chip(`data-cat="${k}"`, S.cat === k, `${CATS[k].label} <span class="qb-n">${n}</span>`); }).join('');
     chipsRow.scrollLeft = left; // a realtime redraw must not jump the row back to the start
@@ -205,7 +207,7 @@
         : S.cat !== 'all' ? ['ยังไม่มีเควสต์ในหมวดนี้', 'ลองหมวดอื่น หรือโพสต์เควสต์แรกเลย', true]
           : ['ยังไม่มีเควสต์ใกล้คุณ', 'ลองโพสต์เควสต์แรก — คนแถวนี้จะเห็นบนกระดาน', true];
     $('boardList').innerHTML = boardState === 'loading' && !S.board.length ? skeletonCards
-      : boardState === 'error' && !S.board.length ? emptyBox('โหลดกระดานเควสต์ไม่ได้', 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, '⚠️', '<button type="button" class="btn primary" data-qreload>ลองอีกครั้ง</button>')
+      : boardState === 'error' && !S.board.length ? emptyBox('โหลดกระดานเควสต์ไม่ได้', 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, ic('warn', 24, '⚠️'), '<button type="button" class="btn primary" data-qreload>ลองอีกครั้ง</button>')
         : list(items, 'board', empty);
     $('boardList').classList.toggle('hidden', S.view === 'map');
     $('radar').classList.toggle('hidden', S.view !== 'map');
@@ -224,7 +226,7 @@
     const nothing = !m.pay.length && !m.working.length && !m.applied.length && !m.posted.length && !m.history.length;
     $('qsub-mine').innerHTML = `<div style="margin-top:14px"></div>
       ${nothing ? emptyBox('ยังไม่มีงานของคุณ', 'รับเควสต์จากกระดาน หรือโพสต์งานให้คนอื่นช่วย', true) + '<div class="row" style="justify-content:center;margin:12px 0 22px"><button type="button" class="btn sec" data-goboard>ไปกระดานเควสต์</button></div>' : ''}
-      ${payMine.length || todo.length ? mineSection('⚡ ถึงตาคุณ', [...payMine, ...todo], 'todo', '', true) : ''}
+      ${payMine.length || todo.length ? mineSection(ic('bolt', 18, '⚡') + ' ถึงตาคุณ', [...payMine, ...todo], 'todo', '', true) : ''}
       ${m.working.length || !nothing ? mineSection('งานที่กำลังทำ', m.working, 'working', ['ยังไม่มีงานที่กำลังทำ', 'สมัครเควสต์บนกระดานแล้วรอผู้โพสต์เลือก', false]) : ''}
       ${payWait.length ? mineSection('ค่าจ้างที่รออีกฝ่าย', payWait, 'pay', '') : ''}
       ${m.applied.length ? mineSection('สมัครไว้ · รอผู้โพสต์เลือก', m.applied, 'applied', '') : ''}
@@ -269,7 +271,7 @@
     });
   }
   async function drawRadar(items) {
-    try { await loadLeaflet(); } catch (e) { $('radar').innerHTML = emptyBox('โหลดแผนที่ไม่ได้', 'ใช้มุมมองรายการแทน หรือลองใหม่เมื่อเน็ตกลับมา', false, '🗺'); return; }
+    try { await loadLeaflet(); } catch (e) { $('radar').innerHTML = emptyBox('โหลดแผนที่ไม่ได้', 'ใช้มุมมองรายการแทน หรือลองใหม่เมื่อเน็ตกลับมา', false, ic('map', 24, '🗺')); return; }
     if (!map) {
       map = L.map('radar', { zoomControl: true }).setView(S.myPos ? [S.myPos.lat, S.myPos.lng] : [13.7563, 100.5018], 12);
       L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 18, attribution: '© OpenStreetMap' }).addTo(map);
@@ -328,9 +330,9 @@
 
       <fieldset class="qp-box stack"><legend>ทำงานที่ไหน?</legend>
         <div class="qp-where" role="group" aria-label="ตำแหน่งงาน">
-          <button type="button" class="pill qb-chip" data-where="here" aria-pressed="${where === 'here'}">📍 ที่นี่</button>
-          <button type="button" class="pill qb-chip" data-where="link" aria-pressed="${where === 'link'}">🔗 ลิงก์แผนที่</button>
-          <button type="button" class="pill qb-chip" data-where="remote" aria-pressed="${where === 'remote'}">💻 ออนไลน์</button>
+          <button type="button" class="pill qb-chip" data-where="here" aria-pressed="${where === 'here'}">${ic('pin', 18, '📍')} ที่นี่</button>
+          <button type="button" class="pill qb-chip" data-where="link" aria-pressed="${where === 'link'}">${ic('link', 18, '🔗')} ลิงก์แผนที่</button>
+          <button type="button" class="pill qb-chip" data-where="remote" aria-pressed="${where === 'remote'}">${ic('online', 18, '💻')} ออนไลน์</button>
         </div>
         <div id="qpHere" class="stack"><button class="btn action" type="button" id="useHere">ปักหมุดตำแหน่งปัจจุบัน</button></div>
         <label class="f" id="qpLink">ลิงก์ Google Maps หรือ "ละติจูด, ลองจิจูด"<input name="maps" placeholder="https://maps.google.com/... หรือ 13.7563, 100.5018" value="${v('maps')}" autocomplete="off"></label>
@@ -350,7 +352,7 @@
             <label class="f">ด่วน · ภายในกี่นาที (ไม่บังคับ)<input name="urgent" type="number" min="10" max="1440" step="5" inputmode="numeric" placeholder="เช่น 60" value="${v('urgent')}" aria-describedby="err-urgent"><span class="qp-err" id="err-urgent" role="alert"></span></label>
           </div>
           ${stock.length ? `<label class="f">รางวัลเพิ่มเติม: การ์ดสมาคม (ไม่บังคับ — ล็อกจากสต็อกของคุณ 1 ใบ)<select name="rcard"><option value="">ไม่ให้การ์ด</option>${stock.map(([id, n]) => `<option value="${esc(id)}"${d.rcard === id ? ' selected' : ''}>${esc(((S.cards || []).find((x) => x.id === id) || {}).name || id)} (เหลือ ${n})</option>`).join('')}</select></label>` : ''}
-          <label class="row small qp-check"><input type="checkbox" name="instant" ${d.instant ? 'checked' : ''}> ⚡ รับงานทันที — คนแรกที่ผ่านเงื่อนไขได้งานเลย (ไม่ต้องเลือกผู้สมัคร)</label>
+          <label class="row small qp-check"><input type="checkbox" name="instant" ${d.instant ? 'checked' : ''}> ${ic('bolt', 16, '⚡')} รับงานทันที — คนแรกที่ผ่านเงื่อนไขได้งานเลย (ไม่ต้องเลือกผู้สมัคร)</label>
         </div>
       </details>
 
@@ -571,7 +573,7 @@
     // Key facts first (reward · where · when); everything else sits in "รายละเอียดเควสต์" below.
     const far = (pt) => S.myPos ? distanceKm(S.myPos, pt) : null;
     let where;
-    if (q.remote) where = '<dd>💻 ออนไลน์ — ไม่ต้องไปหน้างาน</dd>';
+    if (q.remote) where = `<dd>${ic('online', 16, '💻')} ออนไลน์ — ไม่ต้องไปหน้างาน</dd>`;
     else if (D.loc) {
       const d = far(D.loc);
       where = `<dd>${D.loc.address ? esc(D.loc.address) : 'ปักหมุดไว้แล้ว'}${d != null ? ` <span class="qs-sub">· ห่าง ${d.toFixed(1)} กม.</span>` : ''}
@@ -588,14 +590,14 @@
       : `<b class="qs-unsigned">${q.status === 'open' ? (q.instant ? 'คนแรกที่กดรับ' : 'รอผู้รับงาน') : '—'}</b>`;
     parts.push(`<div class="contract stack qs-info qs-contract${done ? ' is-done' : ''}">
       <div class="contract-title">สัญญาเควสต์</div>
-      <div class="row">${mins > 0 ? `<span class="tag qb-urgent">🔥 ด่วน · ${mins} นาที</span>` : ''}
+      <div class="row">${mins > 0 ? `<span class="tag qb-urgent">${ic('flame', 14, '🔥')} ด่วน · ${mins} นาที</span>` : ''}
         <span class="tag" style="background:${c.bg};color:${c.fg}">${c.label}</span><span class="rank">ขั้น ${esc(q.rank)}</span>
-        ${q.instant && q.status === 'open' ? '<span class="tag qb-instant">⚡ รับได้ทันที</span>' : ''}
+        ${q.instant && q.status === 'open' ? `<span class="tag qb-instant">${ic('bolt', 14, '⚡')} รับได้ทันที</span>` : ''}
         <span class="qb-st st-${q.dispute_open ? 'dispute' : q.status}" style="margin-left:auto">${esc(q.dispute_open ? 'มีข้อพิพาท' : QSTATUS[q.status])}</span></div>
       <div class="qs-reward">${coin(q)}<b class="gold num">${q.family_id ? num(q.reward_gold) : num(q.wage_baht)}</b><span class="qb-unit">${q.family_id ? 'Gold' : 'บาท'}</span><span class="qb-exp num">+${num(q.reward_exp)} EXP</span></div>
       <dl class="qs-facts">
-        <div><dt>📍 ที่ไหน</dt>${where}</div>
-        <div><dt>📅 เมื่อไร</dt><dd>${q.due_at ? 'ส่งภายใน ' + when(q.due_at) : 'ไม่กำหนดวันส่ง'} <span class="qs-sub">· ใช้เวลา ~${hours(q.est_minutes)}</span></dd></div>
+        <div><dt>${ic('pin', 16, '📍')} ที่ไหน</dt>${where}</div>
+        <div><dt>${ic('calendar', 16, '📅')} เมื่อไร</dt><dd>${q.due_at ? 'ส่งภายใน ' + when(q.due_at) : 'ไม่กำหนดวันส่ง'} <span class="qs-sub">· ใช้เวลา ~${hours(q.est_minutes)}</span></dd></div>
       </dl>
       <div class="qs-signs">
         <div class="contract-sign"><span>ผู้ว่าจ้าง</span><b title="${esc(nameOf(q.poster))}">${esc(nameOf(q.poster)) || '—'}</b></div>
@@ -625,14 +627,14 @@
     if (!isPoster && !isWorker && q.status === 'open') {
       if (myApp && myApp.status === 'pending') parts.push(`<div class="card stack"><b>✓ คุณสมัครงานนี้แล้ว</b><span class="small muted">รอผู้โพสต์เลือก — จะแจ้งเตือนเมื่อได้งาน</span><button class="btn sec" type="button" data-a="withdraw">ถอนใบสมัคร</button></div>`);
       else if (D.elig && D.elig.ok) parts.push(`<form class="card stack" data-form="apply" id="qsApply">
-        ${q.instant ? '<b>⚡ งานนี้รับได้ทันที</b><span class="small muted">กดแล้วได้งานเลย ไปหน้างานแล้วเช็กอินเพื่อเริ่มนับเวลา</span>'
+        ${q.instant ? `<b>${ic('bolt', 18, '⚡')} งานนี้รับได้ทันที</b><span class="small muted">กดแล้วได้งานเลย ไปหน้างานแล้วเช็กอินเพื่อเริ่มนับเวลา</span>`
           : '<label class="f">แนะนำตัวสั้น ๆ ให้ผู้โพสต์ (ไม่บังคับ)<input name="note" maxlength="300" placeholder="เช่น อยู่ใกล้ ไปถึงใน 20 นาที มีเครื่องมือครบ"></label>'}</form>`);
       else {
         const r = D.elig && D.elig.reason;
         const occ = S.occupations.find((o) => o.id === q.category);
         const why = { 'identity not verified': 'ต้องยืนยันตัวตนก่อนรับงาน', 'career rank too low': `งานนี้ต้องเป็น${occ ? occ.label : ''} ขั้น ${q.rank} (${RANK_LABEL[q.rank]}) ขึ้นไป`,
           'account banned': 'บัญชีของคุณถูกระงับชั่วคราว', 'family only': 'เฉพาะลูกในบ้านนี้' }[r] || App.errText({ message: r || 'ตรวจสิทธิ์รับงานไม่ได้ ลองใหม่อีกครั้ง' });
-        parts.push(`<div class="card stack qs-warn"><b>🔒 ${esc(why)}</b>
+        parts.push(`<div class="card stack qs-warn"><b>${ic('lock', 18, '🔒')} ${esc(why)}</b>
           ${r === 'identity not verified' ? '<span class="small muted">ใช้บัตรประชาชนและรูปถ่ายคู่บัตร ตรวจไม่นาน</span>' : ''}
           ${r === 'career rank too low' ? `<span class="small muted">ขั้นของคุณในอาชีพนี้: ${myRankIn(q.category) || 'ยังไม่เริ่ม'} · เริ่มอาชีพหรือเทียบโอนประสบการณ์ได้ที่แท็บตัวละคร</span><a class="btn sec" href="#career">ไปหน้าอาชีพ</a>` : ''}</div>`);
       }
@@ -651,7 +653,7 @@
     if ((isWorker || isPoster) && q.worker_id) {
       const total = D.ses.reduce((s, x) => s + (x.minutes || 0), 0);
       const canWork = isWorker && q.status === 'in_progress' && !q.dispute_open;
-      parts.push(`<div class="card stack"><div class="row between"><b>⏱ บันทึกเวลาทำงาน</b><span class="small muted">รวม ${hours(total)}</span></div>
+      parts.push(`<div class="card stack"><div class="row between"><b>${ic('clock', 18, '⏱')} บันทึกเวลาทำงาน</b><span class="small muted">รวม ${hours(total)}</span></div>
         ${D.ses.length ? D.ses.map((s) => `<div class="tx"><div style="flex:1">${when(s.started_at)} → ${s.ended_at ? when(s.ended_at) : '<b style="color:var(--teal-ink)">กำลังทำ</b>'}</div>
           <span class="small muted">${s.ended_at ? hours(s.minutes) : ''}</span>${s.start_photo || s.end_photo ? `<button class="btn sec sm" type="button" data-a="photos" data-s="${s.id}">รูป</button>` : ''}</div>`).join('') : '<span class="small muted">ยังไม่ได้เช็กอิน</span>'}
         ${canWork ? `<label class="f">แนบรูปหน้างานตอนเช็กอิน/เอาต์ (ไม่บังคับ)<input type="file" accept="image/*" capture="environment" id="sesPhoto"></label>` : ''}
@@ -694,7 +696,7 @@
     if (q.status === 'completed' && (isPoster || isWorker)) {
       const mine = D.revs.find((r) => r.reviewer_id === me), theirs = D.revs.find((r) => r.reviewer_id !== me);
       const closed = q.completed_at && Date.now() - new Date(q.completed_at) > 14 * 864e5;
-      parts.push(`<div class="card stack"><b>⭐ รีวิว</b>
+      parts.push(`<div class="card stack"><b>${ic('star', 18, '⭐')} รีวิว</b>
         ${theirs ? `<span>${'★'.repeat(theirs.stars)}${'☆'.repeat(5 - theirs.stars)} <span class="small muted">จาก${isPoster ? 'ผู้รับงาน' : 'ผู้โพสต์'}</span></span>${theirs.comment ? `<span class="small">${esc(theirs.comment)}</span>` : ''}` : ''}
         ${mine ? `<span class="small muted">คุณให้ ${mine.stars} ดาวแล้ว</span>` : closed ? '<span class="small muted">เลยเวลารีวิว 14 วันแล้ว</span>' : `<form class="stack" data-form="review" id="qsReview">
           <div class="qs-stars" role="radiogroup" aria-label="ให้ดาว">${[1, 2, 3, 4, 5].map((n) => `<label class="qs-star"><input type="radio" name="stars" value="${n}" ${n === 5 ? 'checked' : ''}><span>${n} ★</span></label>`).join('')}</div>
@@ -704,7 +706,7 @@
 
     // Chat between the two parties (staff joins during a dispute).
     if ((isPoster || isWorker) && q.worker_id) {
-      parts.push(`<div class="card stack"><b>💬 แชตงานนี้</b><div class="chat" id="chatBox">${D.msgs.length ? D.msgs.map((m) =>
+      parts.push(`<div class="card stack"><b>${ic('chat', 18, '💬')} แชตงานนี้</b><div class="chat" id="chatBox">${D.msgs.length ? D.msgs.map((m) =>
         `<div class="msg ${m.is_staff ? 'staff' : m.sender_id === me ? 'me' : 'them'}">${m.is_staff ? '<b>ทีมงาน:</b> ' : ''}${esc(m.body)}<div class="small muted" style="${m.is_staff ? 'color:var(--on-wood-muted)' : ''}">${ago(m.created_at)}</div></div>`).join('')
         : '<span class="small muted center">เริ่มคุยกันได้เลย — ห้ามแชร์รหัส OTP หรือชวนจ่ายเงินนอกแอป</span>'}</div>
         ${['in_progress', 'submitted', 'completed'].includes(q.status) ? `<form class="row qs-chatf" data-form="chat"><input name="body" required maxlength="1000" autocomplete="off" placeholder="พิมพ์ข้อความ" aria-label="ข้อความ"><button class="btn action" type="submit">ส่ง</button></form>` : ''}</div>`);
@@ -770,11 +772,11 @@
       if (S.openQuest !== id) return;
       if (current && current.q && current.q.id === id) return toast(App.errText(e), true); // keep showing what we have
       $('sheetTitle').textContent = 'โหลดเควสต์ไม่ได้';
-      $('sheetBody').innerHTML = emptyBox(esc(App.errText(e)), 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, '⚠️', '<button class="btn primary" type="button" data-qretry>ลองอีกครั้ง</button>');
+      $('sheetBody').innerHTML = emptyBox(esc(App.errText(e)), 'เช็กอินเทอร์เน็ตแล้วลองอีกครั้ง', false, ic('warn', 24, '⚠️'), '<button class="btn primary" type="button" data-qretry>ลองอีกครั้ง</button>');
       lastHtml = ''; return;
     }
     if (S.openQuest !== id) return;
-    if (!D.q) { current = null; lastHtml = ''; $('sheetTitle').textContent = 'ไม่พบเควสต์'; $('sheetBody').innerHTML = emptyBox('เควสต์นี้ถูกปิดหรือคุณไม่มีสิทธิ์ดู', 'อาจถูกยกเลิก หรือมีคนรับไปแล้ว', false, '🔍', '<button class="btn sec" type="button" data-goboard data-close>กลับไปกระดาน</button>'); return; }
+    if (!D.q) { current = null; lastHtml = ''; $('sheetTitle').textContent = 'ไม่พบเควสต์'; $('sheetBody').innerHTML = emptyBox('เควสต์นี้ถูกปิดหรือคุณไม่มีสิทธิ์ดู', 'อาจถูกยกเลิก หรือมีคนรับไปแล้ว', false, ic('scroll', 24, '🔍'), '<button class="btn sec" type="button" data-goboard data-close>กลับไปกระดาน</button>'); return; }
     current = D;
     const html = detailHtml(D);
     $('sheetTitle').textContent = D.q.title;

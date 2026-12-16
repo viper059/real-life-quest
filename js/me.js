@@ -110,9 +110,9 @@
     const avail = S.occupations.filter((o) => !started.has(o.id));
     const pendingImports = (S.imports || []).filter((i) => i.status === 'pending');
     return `<div class="section" id="careerSection"><div class="row between"><h2 class="sec-title ribbon-h">อาชีพและขั้น</h2></div>
-      <details class="dash" data-k="crules"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">ℹ️ กติกาขั้นอาชีพ</summary><p class="small muted" style="margin:0">ผู้รับงานต้องตรงกับอาชีพและถึงขั้นที่งานกำหนด · งานทั่วไปและขั้น F ใครก็รับได้หลังยืนยันตัวตน · F→E ≥ 3 เดือน, E→D ≥ 2 ปี, เอ็กซ์เพิร์ต→มาสเตอร์ ≥ 5 ปี</p></details>
+      <details class="dash" data-k="crules"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center;gap:6px">${ico('scroll', 18) || 'ℹ️'} กติกาขั้นอาชีพ</summary><p class="small muted" style="margin:0">ผู้รับงานต้องตรงกับอาชีพและถึงขั้นที่งานกำหนด · งานทั่วไปและขั้น F ใครก็รับได้หลังยืนยันตัวตน · F→E ≥ 3 เดือน, E→D ≥ 2 ปี, เอ็กซ์เพิร์ต→มาสเตอร์ ≥ 5 ปี</p></details>
       <div class="grid" style="align-items:start">${S.careers.map(careerCard).join('') || '<div class="empty"><b>สถานะปัจจุบัน: โนวิส</b><br><span class="small muted">ยังไม่มีอาชีพ — เลือกอาชีพแรกด้านล่างเพื่อเริ่มเส้นทางอาชีพ</span></div>'}</div>
-      <details class="dash" data-k="cmore" style="margin-top:8px"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">➕ เริ่มอาชีพใหม่ · เทียบโอนประสบการณ์ · รับรองเพื่อนร่วมงาน</summary>
+      <details class="dash" data-k="cmore" style="margin-top:8px"><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center;gap:6px">${ico('plus', 18) || '➕'} เริ่มอาชีพใหม่ · เทียบโอนประสบการณ์ · รับรองเพื่อนร่วมงาน</summary>
       <div class="grid" style="align-items:start">
         ${avail.length ? `<form class="card stack" id="startCareer"><b>เริ่มอาชีพใหม่ (ขั้น F)</b>
           <label class="f">อาชีพ<select name="occ">${avail.filter((o) => !o.license_required).map((o) => `<option value="${o.id}">${esc(o.label)}</option>`).join('')}</select></label>
@@ -329,7 +329,7 @@
         return `<button class="ward-item ${r.cls}${on ? ' on' : ''}" data-wear="${i.id}" data-on="${on ? 0 : 1}" aria-pressed="${on}">
           ${rarChip(i.tier)}<b class="small">${esc(i.name)}</b><span class="small muted">${on ? '✓ ใส่อยู่ · แตะเพื่อถอด' : 'แตะเพื่อใส่'}</span></button>`; }).join('')
         : `<div class="empty" style="grid-column:1/-1">ยังไม่มีของในช่องนี้ — ซื้อได้ที่ร้านค้า Crystal</div>`}</div>
-      <details class="dash" data-k="colors"${S.avatarDraft ? ' open' : ''}><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center">🎨 สีตัวละคร (ฟรี)</summary>
+      <details class="dash" data-k="colors"${S.avatarDraft ? ' open' : ''}><summary class="small" style="cursor:pointer;font-weight:600;min-height:48px;display:flex;align-items:center;gap:6px">${ico('palette', 18) || '🎨'} สีตัวละคร (ฟรี)</summary>
         <div class="stack" style="margin-top:8px">${Object.entries(COLORS).map(([k, [lab, sw]]) => `<div class="sw-row"><span class="small sw-lab">${lab}</span>
           ${sw.map((c) => `<button class="swatch${av[k] === c ? ' on' : ''}" data-color="${k}" data-v="${c}" style="background:${c}" aria-label="${lab} ${c}" aria-pressed="${av[k] === c}"></button>`).join('')}
           <input type="color" data-color-input="${k}" value="${esc(av[k] || '#000000')}" aria-label="เลือก${lab}เอง" class="swatch-custom"></div>`).join('')}
@@ -417,7 +417,7 @@
       <h2 class="sub-title">การ์ดกิลด์ · ซื้อด้วย Gold</h2>
       ${shop.map((c) => { const pr = c.shop_price || price(c.rarity); return `<div class="f-shop-row ${rar(c.rarity).cls}"><span class="f-shop-main"><span class="row" style="gap:6px"><b>${esc(c.name)}</b>${rarChip(c.rarity)}</span><span class="small muted">${bonusText(c)}${statLine(c) ? ' · ' + esc(statLine(c)) : ''}</span></span>
         <button type="button" class="btn sec" data-cardbuy="${esc(c.id)}" ${gold >= pr ? '' : 'disabled'}>${gold >= pr ? `ซื้อ <span class="num">${num(pr)}</span> G` : `ต้องมี <span class="num">${num(pr)}</span> G`}</button></div>`; }).join('')}
-    </div>` : ''}${mine.length ? `<details class="card wood stack" data-k="assoc"><summary class="sum-row"><b style="font-family:var(--font-display);font-size:17px">🏛️ คลังการ์ดสมาคม</b><span class="small" style="color:var(--on-wood-muted)">สำหรับคนควบคุม</span></summary>
+    </div>` : ''}${mine.length ? `<details class="card wood stack" data-k="assoc"><summary class="sum-row"><b style="font-family:var(--font-display);font-size:17px">${ico('hall', 18) || '🏛️'} คลังการ์ดสมาคม</b><span class="small" style="color:var(--on-wood-muted)">สำหรับคนควบคุม</span></summary>
       <span class="small" style="color:var(--on-wood-muted)">ซื้อการ์ดด้วย Gold แล้วตั้งเป็นรางวัลตอนโพสต์เควสต์ ผู้ทำสำเร็จได้การ์ด ถ้ายกเลิกเควสต์การ์ดคืนสต็อก</span>
       ${mine.map((c) => { const pr = c.shop_price || price(c.rarity); return `<div class="row between" style="gap:8px;flex-wrap:wrap"><span><b>${esc(c.name)}</b> ${rarChip(c.rarity)} <span class="small" style="color:var(--on-wood-muted)">EXP +${c.exp_bonus_pct}% · ในสต็อก ${num(stock[c.id] || 0)}</span></span>
         <button type="button" class="btn sec" data-assocbuy="${esc(c.id)}" ${pr && gold >= pr ? '' : 'disabled'}>ซื้อ ${pr ? num(pr) + ' G' : '—'}</button></div>`; }).join('')}
