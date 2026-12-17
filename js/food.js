@@ -1,7 +1,7 @@
 /* Real-life Quest — food: earn Gold from habits, buy Thai dishes, eat them for short EXP / Gold boosts. Gold never leaves the app. */
 (() => {
   const { sb, S, $, esc, num, toast, rpc, refresh } = App;
-  const CAT = [['all', 'ทั้งหมด'], ['meal', '🍛 จานหลัก'], ['snack', '🍢 ของว่าง'], ['drink', '🧋 เครื่องดื่ม'], ['dessert', '🍨 ของหวาน'], ['fruit', '🍉 ผลไม้']];
+  const CAT = [['all', 'ทั้งหมด'], ['meal', 'จานหลัก'], ['snack', 'ของว่าง'], ['drink', 'เครื่องดื่ม'], ['dessert', 'ของหวาน'], ['fruit', 'ผลไม้']];
   const KIND = { exp: 'EXP', gold: 'Gold จากกิจวัตร' };
   // P3 Builder M: chrome icons from core's set (food emoji stay — they are the dishes themselves)
   const ic = (name, size, fb) => (App.icon && App.icon(name, size || 20)) || fb || '';

@@ -1755,3 +1755,8 @@ button.jx-face:active{transform:translateY(1px)}
 .mon-safe .ico{width:16px;height:16px}
 .b3 .b-flee{display:inline-flex;align-items:center;gap:6px}
 .hero-streak .ico{width:16px;height:16px;color:var(--gold-500);vertical-align:-.2em}
+
+/* emoji cleanup: login list bullets + splash sword icon */
+.how li{position:relative;padding-left:20px}
+.how li::before{content:"";position:absolute;left:3px;top:.55em;width:8px;height:8px;transform:rotate(45deg);background:var(--gold-500);border:1px solid var(--brass-700,#7a5a1e);border-radius:1px}
+.sp-logo svg{width:64px;height:64px;color:var(--gold-500)}

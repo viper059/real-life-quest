@@ -186,7 +186,7 @@
   const CSUBS = [['stats', 'ค่าสถานะ'], ['look', 'ชุดและสี'], ['career', 'อาชีพ'], ['profile', 'โปรไฟล์']];
 
   function nextAction(p, pts) {
-    if (pts > 0) return { k: 'stats', label: `แจกแต้มสถานะ · ${pts} แต้ม`, hint: '🎉 เลเวลอัปแล้ว! เลือกค่าที่อยากให้เก่งขึ้น' };
+    if (pts > 0) return { k: 'stats', label: `แจกแต้มสถานะ · ${pts} แต้ม`, hint: 'เลเวลอัปแล้ว! เลือกค่าที่อยากให้เก่งขึ้น' };
     if (p.kyc_status === 'none' || p.kyc_status === 'rejected') return { k: 'kyc', label: 'ยืนยันตัวตน', hint: p.kyc_status === 'rejected' ? 'เอกสารรอบก่อนไม่ผ่าน — ส่งใหม่ได้เลย' : 'ยืนยันครั้งเดียว แล้วรับเควสต์งานจริงได้' };
     const P = S.pack, cry = Number(S.wallet ? S.wallet.crystal : 0);
     if (P && cry >= P.price && P.drawn_today < P.daily_max) return { k: 'draw', label: `จั่วการ์ดอาชีพ · ${num(P.price)} C`, hint: 'มี Crystal พอจั่วการ์ดใบใหม่แล้ว' };

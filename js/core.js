@@ -687,7 +687,7 @@
     if (!(standalone || preview) || (seen && !preview)) return;
     let first = true; try { first = localStorage.getItem('rlq_welcomed') !== '1'; } catch (_) { /* ignore */ }
     const el = document.createElement('div'); el.className = 'splash';
-    el.innerHTML = `<div class="sp-card"><div class="sp-logo" aria-hidden="true">⚔️</div><div class="sp-title">REAL LIFE QUEST</div>
+    el.innerHTML = `<div class="sp-card"><div class="sp-logo" aria-hidden="true">${icon('sword', 48)}</div><div class="sp-title">REAL LIFE QUEST</div>
       <div class="sp-sub">${first ? 'ยินดีต้อนรับสู่เกมชีวิตจริง' : 'พร้อมออกผจญภัยอีกครั้ง'}</div>
       <button class="btn action" id="spGo" type="button">แตะเพื่อเริ่ม</button><button class="sp-skip" id="spSkip" type="button">ข้าม</button></div><div class="sp-status" aria-hidden="true">STATUS ON</div>`;
     document.body.appendChild(el); document.body.style.overflow = 'hidden';

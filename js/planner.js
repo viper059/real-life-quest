@@ -253,7 +253,7 @@
   function openWalkTracker(h) {
     const target = h.target_m;
     let watchId = null, total = 0, last = null, startedAt = 0;
-    openSheet('🚶 ' + h.title, `<div class="stack">
+    openSheet(h.title, `<div class="stack">
         <p class="small muted" style="margin:0">กดเริ่มเดิน แล้วเปิดแอปทิ้งไว้ระหว่างเดิน — แอปจะวัดระยะทางจากตำแหน่ง GPS ให้อัตโนมัติ</p>
         <div class="card wood stack" style="align-items:center;text-align:center">
           <span class="small" style="color:var(--on-wood-muted)">ระยะทางที่เดินได้</span>
@@ -367,7 +367,7 @@
     try {
     switch (b.dataset.p) {
       // opening the chest = the day is done: the full banner once per day, otherwise the small pop
-      case 'chest': await rpc('claim_daily_chest', {}, (x) => (x && x.exp ? (dayCleared(x.exp) || popExp(x.exp), `เปิดหีบ +${x.exp} EXP · ต่อเนื่อง ${x.streak} วัน 🔥`) : (dayCleared(0), 'เปิดหีบแล้ว!'))); break;
+      case 'chest': await rpc('claim_daily_chest', {}, (x) => (x && x.exp ? (dayCleared(x.exp) || popExp(x.exp), `เปิดหีบ +${x.exp} EXP · ต่อเนื่อง ${x.streak} วัน`) : (dayCleared(0), 'เปิดหีบแล้ว!'))); break;
       case 'daily': await rpc('claim_daily', { p_template: id }, (x) => (typeof x === 'number' ? (popExp(x), `+${x} EXP`) : 'รับรางวัลแล้ว')); break;
       case 'monthly': await rpc('claim_monthly', { p_template: id }, (x) => (typeof x === 'number' ? (popExp(x), `+${x} EXP`) : 'รับรางวัลแล้ว')); break;
       case 'track': await rpc('claim_monthly_track', { p_step: Number(b.dataset.step) }, (x) => 'ได้รับ ' + (x || 'รางวัล')); break;
