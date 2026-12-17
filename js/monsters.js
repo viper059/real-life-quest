@@ -224,6 +224,8 @@
   async function startFight(id) {
     const m = M.monsters.find((x) => x.id === id); if (!m) return;
     let T; try { T = await loadThree(); } catch (e) { return toast('โหลดฉากต่อสู้ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่', true); }
+    let sp; try { sp = await getPos(); } catch (e) { return toast((e && e.message) || 'หาตำแหน่งไม่ได้', true); }
+    if (!(await rpc('start_fight', { p_monster: m.id, p_lat: sp.lat, p_lng: sp.lng, p_acc: sp.acc }))) return;   // the server starts the clock
     const P = S.profile || {}, lv = P.base_level || 1, st = { str: P.str || 1, agi: P.agi || 1, vit: P.vit || 1, int: P.int || 1, dex: P.dex || 1, luk: P.luk || 1 };
     if (S.cards && S.deck) ['main_card', 'support1', 'support2', 'support3'].forEach((k) => { const c = S.cards.find((x) => x.id === S.deck[k]); if (c) Object.entries(c.stats || {}).forEach(([s, v]) => { if (s in st) st[s] += v; }); });
     const maxHp = 100 + st.vit * 20 + lv * 10, maxSp = 30 + st.int * 3, atk = 8 + st.str * 2 + lv;
@@ -326,7 +328,7 @@
       box.innerHTML = `<span class="seal gold" aria-hidden="true">${(App.icon && App.icon('sword', 24)) || '🏆'}</span><b class="b-endt">ชนะแล้ว!</b><p class="b-endp small">กำลังบันทึกรางวัล…</p>`; stage.appendChild(box);
       const dur = Math.max(0.1, (performance.now() - t0) / 1000);
       let p = M.pos; try { p = await getPos(); } catch (_) { /* keep the position the fight started at */ }
-      const r = await rpc('defeat_monster', { p_monster: m.id, p_lat: p.lat, p_lng: p.lng, p_taps: attacks, p_duration_s: dur });
+      const r = await rpc('defeat_monster', { p_monster: m.id, p_lat: p.lat, p_lng: p.lng, p_taps: attacks, p_duration_s: dur, p_acc: p.acc });
       const okR = r && r !== true;
       box.innerHTML = okR ? `<span class="seal gold" aria-hidden="true">${(App.icon && App.icon('sword', 24)) || '🏆'}</span><b class="b-endt">ชนะแล้ว!</b><p class="b-endp">+${num(r.exp)} EXP${r.gold ? ` · +${num(r.gold)} G` : ''}</p><div class="b-endb"><button class="btn primary" id="bClose" type="button">เสร็จสิ้น</button></div>`
         : `<span class="seal" aria-hidden="true">!</span><b class="b-endt">บันทึกชัยชนะไม่ได้</b><p class="b-endp small">ดูข้อความแจ้งเตือนด้านบน</p><div class="b-endb"><button class="btn sec" id="bClose" type="button">ปิด</button></div>`;

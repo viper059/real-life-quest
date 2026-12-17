@@ -252,7 +252,7 @@
   /* ---------- GPS walking quests ---------- */
   function openWalkTracker(h) {
     const target = h.target_m;
-    let watchId = null, total = 0, last = null, startedAt = 0;
+    let watchId = null, total = 0, last = null, startedAt = 0, track = [];
     openSheet(h.title, `<div class="stack">
         <p class="small muted" style="margin:0">กดเริ่มเดิน แล้วเปิดแอปทิ้งไว้ระหว่างเดิน — แอปจะวัดระยะทางจากตำแหน่ง GPS ให้อัตโนมัติ</p>
         <div class="card wood stack" style="align-items:center;text-align:center">
@@ -273,19 +273,30 @@
     }
     startBtn.onclick = () => {
       if (!navigator.geolocation) { toast('อุปกรณ์นี้ไม่รองรับ GPS', true); return; }
-      startBtn.disabled = true; statusEl.textContent = 'กำลังจับตำแหน่ง…'; startedAt = Date.now(); total = 0; last = null; update();
-      watchId = navigator.geolocation.watchPosition((pos) => {
-        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
-        if (last) { const d = distanceKm(last, p) * 1000; if (d > 1 && d < 50) total += d; } // ignore GPS jitter + implausible single jumps
-        last = p; statusEl.textContent = 'กำลังเดิน…'; update();
+      startBtn.disabled = true; statusEl.textContent = 'กำลังจับตำแหน่ง…';
+      // 1) fix our position and let the server start the clock; 2) record a track the server re-measures
+      navigator.geolocation.getCurrentPosition(async (p0) => {
+        const ok = await rpc('start_walk', { p_habit: h.id, p_lat: p0.coords.latitude, p_lng: p0.coords.longitude, p_acc: p0.coords.accuracy });
+        if (!ok) { startBtn.disabled = false; statusEl.textContent = 'เริ่มเดินไม่สำเร็จ ลองใหม่'; return; }
+        startedAt = Date.now(); total = 0; track = []; last = { lat: p0.coords.latitude, lng: p0.coords.longitude, t: 0 }; update();
+        watchId = navigator.geolocation.watchPosition((pos) => {
+          const p = { lat: pos.coords.latitude, lng: pos.coords.longitude }, acc = pos.coords.accuracy, t = (Date.now() - startedAt) / 1000;
+          statusEl.textContent = 'กำลังเดิน…';
+          if (acc > 50 || t - last.t < 5 || track.length >= 2900) return;   // keep the track sparse + decent; the server measures what we send
+          const d = distanceKm(last, p) * 1000;
+          if (d / (t - last.t) > 6) return;                                 // implausible single jump — drop it
+          if (d >= 2) total += d;                                           // under 2 m is GPS jitter (same rule as the server)
+          track.push([+p.lat.toFixed(6), +p.lng.toFixed(6), Math.round(t), Math.round(acc)]); last = { lat: p.lat, lng: p.lng, t }; update();
+        }, () => { statusEl.textContent = 'หาตำแหน่งไม่ได้ — เปิดสิทธิ์ตำแหน่งแล้วลองใหม่'; startBtn.disabled = false; },
+          { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 });
       }, () => { statusEl.textContent = 'หาตำแหน่งไม่ได้ — เปิดสิทธิ์ตำแหน่งแล้วลองใหม่'; startBtn.disabled = false; },
-        { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 });
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     };
     finishBtn.onclick = async () => {
       finishBtn.disabled = true;
       const duration = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
       if (watchId != null) { navigator.geolocation.clearWatch(watchId); watchId = null; }
-      const ok = await rpc('log_walk', { p_habit: h.id, p_distance_m: Math.round(total), p_duration_s: duration }, habitMsg);
+      const ok = await rpc('log_walk', { p_habit: h.id, p_distance_m: Math.round(total), p_duration_s: duration, p_track: track }, habitMsg);
       if (ok) closeSheet(); else finishBtn.disabled = false;
     };
   }
